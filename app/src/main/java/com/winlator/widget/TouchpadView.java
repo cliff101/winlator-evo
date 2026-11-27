@@ -24,6 +24,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     private static final short MAX_TWO_FINGERS_SCROLL_DISTANCE = 350;
     public static final byte MAX_TAP_TRAVEL_DISTANCE = 10;
     public static final short MAX_TAP_MILLISECONDS = 200;
+    public static final short TAP_DRAG_WINDOW_MILLISECONDS = 300;
     public static final float CURSOR_ACCELERATION = 1.5f;
     public static final byte CURSOR_ACCELERATION_THRESHOLD = 6;
     private final Finger[] fingers = new Finger[MAX_FINGERS];
@@ -37,6 +38,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     private Finger fingerPointerButtonRight;
     private float scrollAccumY = 0;
     private boolean scrolling = false;
+    private long lastTapTime = 0;
     private final XServer xServer;
     private Runnable fourFingersTapCallback;
     private final float[] xform = XForm.getInstance();
@@ -95,6 +97,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         private int lastX;
         private int lastY;
         private final long touchTime;
+        private boolean tapDrag;
 
         public Finger(float x, float y) {
             float[] transformedPoint = XForm.transformPoint(xform, x, y);
@@ -151,6 +154,11 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
                 scrolling = false;
                 fingers[pointerId] = new Finger(event.getX(actionIndex), event.getY(actionIndex));
                 numFingers++;
+                if (numFingers == 1 && System.currentTimeMillis() - lastTapTime < TAP_DRAG_WINDOW_MILLISECONDS) {
+                    final Finger finger = fingers[pointerId];
+                    finger.tapDrag = true;
+                    postDelayed(() -> startTapDrag(finger), MAX_TAP_MILLISECONDS);
+                }
                 break;
             case MotionEvent.ACTION_MOVE:
                 if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
@@ -184,12 +192,27 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
                 }
                 break;
             case MotionEvent.ACTION_CANCEL:
-                for (byte i = 0; i < MAX_FINGERS; i++) fingers[i] = null;
+                for (byte i = 0; i < MAX_FINGERS; i++) {
+                    if (fingers[i] != null) releasePointerButtonLeft(fingers[i]);
+                    fingers[i] = null;
+                }
                 numFingers = 0;
+                lastTapTime = 0;
                 break;
         }
 
         return true;
+    }
+
+    private boolean isFingerDown(Finger finger) {
+        for (byte i = 0; i < MAX_FINGERS; i++) if (fingers[i] == finger) return true;
+        return false;
+    }
+
+    private void startTapDrag(Finger finger) {
+        if (!finger.tapDrag || numFingers != 1 || !isFingerDown(finger) || fingerPointerButtonLeft != null) return;
+        if (moveCursorToTouchpoint) xServer.injectPointerMove(finger.x, finger.y);
+        pressPointerButtonLeft(finger);
     }
 
     private void handleFingerUp(Finger finger1) {
@@ -198,7 +221,9 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
                 if (finger1.isTap()) {
                     if (moveCursorToTouchpoint) xServer.injectPointerMove(finger1.x, finger1.y);
                     pressPointerButtonLeft(finger1);
+                    lastTapTime = finger1.tapDrag ? 0 : System.currentTimeMillis();
                 }
+                else lastTapTime = 0;
                 break;
             case 2:
                 Finger finger2 = findSecondFinger(finger1);
@@ -221,6 +246,11 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     private void handleFingerMove(Finger finger1) {
         if (!isEnabled()) return;
         boolean skipPointerMove = false;
+
+        if (finger1.tapDrag && numFingers == 1 && fingerPointerButtonLeft == null &&
+            finger1.travelDistance() >= MAX_TAP_TRAVEL_DISTANCE) {
+            startTapDrag(finger1);
+        }
 
         Finger finger2 = numFingers == 2 ? findSecondFinger(finger1) : null;
         if (finger2 != null) {
