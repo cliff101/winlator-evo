@@ -22,6 +22,7 @@ import java.util.Locale;
 
 public abstract class WineUtils {
     public static final String STEAM_TWEAKS_VERSION = "1";
+    public static final String SERVICES_VERSION = "1";
     private static final String[] STEAM_COMMON_REDIST_KEYS = {"Software\\Valve\\Steam\\Apps\\CommonRedist\\", "Software\\Wow6432Node\\Valve\\Steam\\Apps\\CommonRedist\\"};
     private static final String[][] STEAM_COMMON_REDIST = {
         {"DirectX\\Jun2010", "DXSetup"},
@@ -289,8 +290,8 @@ public abstract class WineUtils {
 
     public static void changeServicesStatus(Container container, byte startupSelection) {
         final byte SERVICE_DISABLED = 4;
-        final String[] services = {"BITS:3", "Eventlog:2", "HTTP:3", "LanmanServer:3", "NDIS:2", "PlugPlay:2", "RpcSs:3", "scardsvr:3", "Schedule:3", "Spooler:3", "StiSvc:3", "TermService:3", "Winmgmt:3", "wuauserv:3", "winebth:3"};
-        final String[] extraServices = {"nsiproxy:2", "MSIServer:3", "FontCache:3"};
+        final String[] services = {"BITS:3", "Eventlog:2", "HTTP:3", "LanmanServer:3", "NDIS:2", "RpcSs:3", "scardsvr:3", "Schedule:3", "Spooler:3", "StiSvc:3", "TermService:3", "Winmgmt:3", "wuauserv:3", "winebth:3"};
+        final String[] extraServices = {"nsiproxy:2", "MSIServer:3", "FontCache:3", "PlugPlay:2"};
         File systemRegFile = new File(container.getRootDir(), ".wine/system.reg");
 
         try (WineRegistryEditor registryEditor = new WineRegistryEditor(systemRegFile)) {
