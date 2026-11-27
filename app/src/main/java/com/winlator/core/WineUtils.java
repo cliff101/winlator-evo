@@ -21,6 +21,19 @@ import java.util.Iterator;
 import java.util.Locale;
 
 public abstract class WineUtils {
+    public static final String STEAM_TWEAKS_VERSION = "1";
+    private static final String[] STEAM_COMMON_REDIST_KEYS = {"Software\\Valve\\Steam\\Apps\\CommonRedist\\", "Software\\Wow6432Node\\Valve\\Steam\\Apps\\CommonRedist\\"};
+    private static final String[][] STEAM_COMMON_REDIST = {
+        {"DirectX\\Jun2010", "DXSetup"},
+        {".NET\\3.5", "3.5 SP1"}, {".NET\\3.5 Client Profile", "3.5 Client Profile SP1"},
+        {".NET\\4.0", "4.0"}, {".NET\\4.0 Client Profile", "4.0 Client Profile"},
+        {".NET\\4.5.1", "4.5.1"}, {".NET\\4.5.2", "4.5.2"},
+        {".NET\\4.6", "4.6"}, {".NET\\4.6.1", "4.6.1"}, {".NET\\4.6.2", "4.6.2"},
+        {".NET\\4.7", "4.7"}, {".NET\\4.7.1", "4.7.1"}, {".NET\\4.7.2", "4.7.2"},
+        {".NET\\4.8", "4.8"}, {".NET\\4.8.1", "4.8.1"},
+        {"XNA\\3.0", "3.0"}, {"XNA\\3.1", "3.1"}, {"XNA\\4.0", "4.0"},
+        {"OpenAL\\2.0.7.0", "2.0.7.0"}
+    };
     // wineserver init_memory() DLL range: 0x600000000000 (size 0x100000000000) -> 0x5000000000 (size 0x1000000000)
     private static final byte[] WINESERVER_DLL_RANGE = {
         0x48, (byte)0xbe, 0, 0, 0, 0, 0, 0x10, 0, 0,
@@ -72,6 +85,34 @@ public abstract class WineUtils {
         userRegistry.setHexValues("Control Panel\\Desktop\\WindowMetrics", "MessageFont", fontNormalData);
         userRegistry.setHexValues("Control Panel\\Desktop\\WindowMetrics", "SmCaptionFont", fontNormalData);
         userRegistry.setHexValues("Control Panel\\Desktop\\WindowMetrics", "StatusFont", fontNormalData);
+    }
+
+    public static boolean applySteamTweaks(Container container) {
+        if (STEAM_TWEAKS_VERSION.equals(container.getExtra("steamTweaks"))) return false;
+        if (SteamInstaller.findSteamExe(container) == null) return false;
+        File systemRegFile = new File(container.getRootDir(), ".wine/system.reg");
+        try (WineRegistryEditor registryEditor = new WineRegistryEditor(systemRegFile)) {
+            skipSteamCommonRedist(registryEditor);
+        }
+        container.putExtra("steamTweaks", STEAM_TWEAKS_VERSION);
+        return true;
+    }
+
+    public static String steamTweaksRegFile() {
+        StringBuilder sb = new StringBuilder("REGEDIT4\r\n");
+        for (String key : STEAM_COMMON_REDIST_KEYS) {
+            for (String[] redist : STEAM_COMMON_REDIST) {
+                sb.append("\r\n[HKEY_LOCAL_MACHINE\\").append(key).append(redist[0]).append("]\r\n");
+                sb.append('"').append(redist[1]).append("\"=dword:00000001\r\n");
+            }
+        }
+        return sb.toString();
+    }
+
+    private static void skipSteamCommonRedist(WineRegistryEditor registryEditor) {
+        for (String key : STEAM_COMMON_REDIST_KEYS) {
+            for (String[] redist : STEAM_COMMON_REDIST) registryEditor.setDwordValue(key+redist[0], redist[1], 1);
+        }
     }
 
     public static boolean patchWineserverDllRange(File wineserverFile) {

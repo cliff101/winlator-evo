@@ -78,6 +78,15 @@ public abstract class SteamInstaller {
             }
             sleep(3000);
             setupFile.delete();
+
+            if (!WineUtils.STEAM_TWEAKS_VERSION.equals(container.getExtra("steamTweaks"))) {
+                File regFile = new File(tempDir, "winlator-steam.reg");
+                if (FileUtils.writeString(regFile, WineUtils.steamTweaksRegFile())) {
+                    winHandler.exec("C:\\windows\\regedit.exe", "/S C:\\windows\\temp\\winlator-steam.reg");
+                    container.putExtra("steamTweaks", WineUtils.STEAM_TWEAKS_VERSION);
+                    container.saveData();
+                }
+            }
         }
 
         winHandler.exec("C:\\Program Files (x86)\\Steam\\" + steamExe.getName(), "");
