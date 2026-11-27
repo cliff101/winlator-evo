@@ -24,6 +24,10 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 
 public class InputControlsManager {
     private final Context context;
@@ -67,28 +71,66 @@ public class InputControlsManager {
         File[] files = profilesDir.listFiles();
         if (files == null) return;
 
+        HashMap<String, Integer> assetProfileIds = new HashMap<>();
+        for (String entry : preferences.getStringSet("inputcontrols_asset_profiles", Collections.emptySet())) {
+            String[] parts = entry.split(":");
+            assetProfileIds.put(parts[0], Integer.parseInt(parts[1]));
+        }
+
         try {
             AssetManager assetManager = context.getAssets();
             String[] assetFiles = assetManager.list("inputcontrols/profiles");
             for (String assetFile : assetFiles) {
                 String assetPath = "inputcontrols/profiles/"+assetFile;
                 ControlsProfile originProfile = loadProfile(context, assetManager.open(assetPath));
+                Integer knownId = assetProfileIds.get(assetFile);
+                int id = knownId != null ? knownId : originProfile.id;
 
                 File targetFile = null;
                 for (File file : files) {
                     ControlsProfile targetProfile = loadProfile(context, file);
-                    if (originProfile.id == targetProfile.id && originProfile.getName().equals(targetProfile.getName())) {
+                    if (id == targetProfile.id && originProfile.getName().equals(targetProfile.getName())) {
                         targetFile = file;
                         break;
                     }
                 }
 
                 if (targetFile != null) {
-                    FileUtils.copy(context, assetPath, targetFile);
+                    writeAssetProfile(assetPath, id);
                 }
+                else if (knownId == null) id = addAssetProfile(assetPath, originProfile);
+                assetProfileIds.put(assetFile, id);
             }
+
+            Set<String> entries = new HashSet<>();
+            for (Map.Entry<String, Integer> entry : assetProfileIds.entrySet()) entries.add(entry.getKey()+":"+entry.getValue());
+            preferences.edit().putStringSet("inputcontrols_asset_profiles", entries).apply();
         }
-        catch (IOException e) {}
+        catch (IOException | JSONException e) {}
+    }
+
+    private int addAssetProfile(String assetPath, ControlsProfile assetProfile) throws JSONException {
+        File[] files = InputControlsManager.getProfilesDir(context).listFiles();
+        if (files == null) return 0;
+
+        int maxId = 0;
+        boolean idInUse = false;
+        for (File file : files) {
+            ControlsProfile profile = loadProfile(context, file);
+            if (profile.getName().equals(assetProfile.getName())) return 0;
+            if (profile.id == assetProfile.id) idInUse = true;
+            maxId = Math.max(maxId, profile.id);
+        }
+
+        int id = idInUse ? maxId + 1 : assetProfile.id;
+        writeAssetProfile(assetPath, id);
+        return id;
+    }
+
+    private void writeAssetProfile(String assetPath, int id) throws JSONException {
+        JSONObject data = new JSONObject(new String(FileUtils.read(context, assetPath)));
+        data.put("id", id);
+        FileUtils.writeString(ControlsProfile.getProfileFile(context, id), data.toString());
     }
 
     public void loadProfiles(boolean ignoreTemplates) {
