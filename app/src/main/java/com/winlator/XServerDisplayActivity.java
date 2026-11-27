@@ -45,6 +45,7 @@ import com.winlator.contentdialog.VKD3DConfigDialog;
 import com.winlator.contentdialog.VirGLConfigDialog;
 import com.winlator.contentdialog.WineD3DConfigDialog;
 import com.winlator.core.AppUtils;
+import com.winlator.core.Callback;
 import com.winlator.core.DefaultVersion;
 import com.winlator.core.EnvVars;
 import com.winlator.core.FileUtils;
@@ -638,21 +639,22 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         dialog.setIcon(R.drawable.icon_input_controls);
 
         final Spinner sProfile = dialog.findViewById(R.id.SProfile);
-        Runnable loadProfileSpinner = () -> {
+        Callback<Integer> loadProfileSpinner = (selectedProfileId) -> {
             ArrayList<ControlsProfile> profiles = inputControlsManager.getProfiles(true);
             ArrayList<String> profileItems = new ArrayList<>();
             int selectedPosition = 0;
             profileItems.add("-- "+getString(R.string.disabled)+" --");
             for (int i = 0; i < profiles.size(); i++) {
                 ControlsProfile profile = profiles.get(i);
-                if (profile == inputControlsView.getProfile()) selectedPosition = i + 1;
+                if (profile.id == selectedProfileId) selectedPosition = i + 1;
                 profileItems.add(profile.getName());
             }
 
             sProfile.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, profileItems));
             sProfile.setSelection(selectedPosition);
         };
-        loadProfileSpinner.run();
+        ControlsProfile currentProfile = inputControlsView.getProfile();
+        loadProfileSpinner.call(currentProfile != null ? currentProfile.id : 0);
 
         final CheckBox cbRelativeMouseMovement = dialog.findViewById(R.id.CBRelativeMouseMovement);
         cbRelativeMouseMovement.setChecked(xServer.isRelativeMouseMovement());
@@ -665,13 +667,19 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         dialog.findViewById(R.id.BTSettings).setOnClickListener((v) -> {
             int position = sProfile.getSelectedItemPosition();
+            int selectedProfileId = position > 0 ? inputControlsManager.getProfiles().get(position - 1).id : 0;
             Intent intent = new Intent(this, MainActivity.class);
             intent.putExtra("edit_input_controls", true);
-            intent.putExtra("selected_profile_id", position > 0 ? inputControlsManager.getProfiles().get(position - 1).id : 0);
+            intent.putExtra("selected_profile_id", selectedProfileId);
             editInputControlsCallback = () -> {
-                hideInputControls();
+                ControlsProfile shownProfile = inputControlsView.getProfile();
                 inputControlsManager.loadProfiles(true);
-                loadProfileSpinner.run();
+                ControlsProfile profile = shownProfile != null ? inputControlsManager.getProfile(shownProfile.id) : null;
+                if (profile != null) {
+                    showInputControls(profile);
+                }
+                else hideInputControls();
+                loadProfileSpinner.call(selectedProfileId);
             };
             startActivityForResult(intent, MainActivity.EDIT_INPUT_CONTROLS_REQUEST_CODE);
         });
