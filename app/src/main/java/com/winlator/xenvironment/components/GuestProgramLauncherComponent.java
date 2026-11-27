@@ -15,6 +15,7 @@ import com.winlator.core.FileUtils;
 import com.winlator.core.GeneralComponents;
 import com.winlator.core.LocaleHelper;
 import com.winlator.core.ProcessHelper;
+import com.winlator.core.WineUtils;
 import com.winlator.widget.LogView;
 import com.winlator.xconnector.UnixSocketConfig;
 import com.winlator.xenvironment.EnvironmentComponent;
@@ -37,6 +38,8 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
             stop();
             extractBox64File();
             copyDefaultBox64RCFile();
+            RootFS rootFS = environment.getRootFS();
+            WineUtils.patchWineserverDllRange(new File(rootFS.getRootDir(), rootFS.getWinePath()+"/bin/wineserver"));
             pid = execGuestProgram();
         }
     }

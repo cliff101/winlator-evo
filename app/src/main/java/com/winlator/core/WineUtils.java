@@ -16,10 +16,21 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.util.Iterator;
 import java.util.Locale;
 
 public abstract class WineUtils {
+    // wineserver init_memory() DLL range: 0x600000000000 (size 0x100000000000) -> 0x5000000000 (size 0x1000000000)
+    private static final byte[] WINESERVER_DLL_RANGE = {
+        0x48, (byte)0xbe, 0, 0, 0, 0, 0, 0x10, 0, 0,
+        0x48, (byte)0xbf, 0, 0, 0, 0, 0, 0x60, 0, 0
+    };
+    private static final byte[] WINESERVER_DLL_RANGE_39BIT = {
+        0x48, (byte)0xbe, 0, 0, 0, 0, 0x10, 0, 0, 0,
+        0x48, (byte)0xbf, 0, 0, 0, 0, 0x50, 0, 0, 0
+    };
+
     public static void createDosdevicesSymlinks(Container container, boolean addDriveCDRom) {
         File rootDir = container.getRootDir();
         String dosdevicesPath = (new File(rootDir, ".wine/dosdevices")).getPath();
@@ -61,6 +72,23 @@ public abstract class WineUtils {
         userRegistry.setHexValues("Control Panel\\Desktop\\WindowMetrics", "MessageFont", fontNormalData);
         userRegistry.setHexValues("Control Panel\\Desktop\\WindowMetrics", "SmCaptionFont", fontNormalData);
         userRegistry.setHexValues("Control Panel\\Desktop\\WindowMetrics", "StatusFont", fontNormalData);
+    }
+
+    public static boolean patchWineserverDllRange(File wineserverFile) {
+        if (!wineserverFile.isFile()) return false;
+        try (RandomAccessFile file = new RandomAccessFile(wineserverFile, "rw")) {
+            byte[] data = new byte[(int)file.length()];
+            file.readFully(data);
+            int end = data.length - WINESERVER_DLL_RANGE.length + 1;
+            int index = ArrayUtils.indexOf(data, 0, end, WINESERVER_DLL_RANGE);
+            if (index == ArrayUtils.INDEX_NOT_FOUND || ArrayUtils.indexOf(data, index + 1, end, WINESERVER_DLL_RANGE) != ArrayUtils.INDEX_NOT_FOUND) return false;
+            file.seek(index);
+            file.write(WINESERVER_DLL_RANGE_39BIT);
+            return true;
+        }
+        catch (IOException e) {
+            return false;
+        }
     }
 
     public static void applySystemTweaks(Context context, WineInfo wineInfo) {
