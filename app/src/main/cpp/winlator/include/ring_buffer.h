@@ -16,6 +16,7 @@ typedef struct RingBuffer {
     void* sharedData;
     uint32_t bufferSize;
     bool useSemaphores;
+    bool withSemaphores;
 } RingBuffer;
 
 #define RING_STATUS_IDLE (1u<<0)
@@ -29,12 +30,12 @@ extern uint32_t RingBuffer_getTail(RingBuffer* ring);
 extern void RingBuffer_setStatus(RingBuffer* ring, uint32_t status);
 extern void RingBuffer_unsetStatus(RingBuffer* ring, uint32_t status);
 extern bool RingBuffer_hasStatus(RingBuffer* ring, uint32_t status);
-extern RingBuffer* RingBuffer_create(int shmFd, uint32_t bufferSize);
+extern RingBuffer* RingBuffer_create(int shmFd, uint32_t bufferSize, bool withSemaphores);
 extern uint32_t RingBuffer_size(RingBuffer* ring);
 extern uint32_t RingBuffer_freeSpace(RingBuffer* ring);
 extern bool RingBuffer_read(RingBuffer* ring, void* data, uint32_t size);
 extern bool RingBuffer_write(RingBuffer* ring, const void *data, uint32_t size);
-extern uint32_t RingBuffer_getSHMemSize(uint32_t bufferSize);
+extern uint32_t RingBuffer_getSHMemSize(uint32_t bufferSize, bool withSemaphores);
 extern void RingBuffer_free(RingBuffer* ring);
 extern bool RingBuffer_waitForRead(RingBuffer* ring, uint32_t size);
 extern bool RingBuffer_waitForWrite(RingBuffer* ring, uint32_t size);

@@ -84,18 +84,18 @@ static void* requestHandlerThread(void* param) {
 
 static bool setupRingBuffers(VkContext* context) {
     int shmFds[2 + RING_POOL_ARRAY_LEN];
-    shmFds[0] = ashmemCreateRegion("vt-server-ring", RingBuffer_getSHMemSize(SERVER_RING_BUFFER_SIZE));
-    shmFds[1] = ashmemCreateRegion("vt-client-ring", RingBuffer_getSHMemSize(CLIENT_RING_BUFFER_SIZE));
+    shmFds[0] = ashmemCreateRegion("vt-server-ring", RingBuffer_getSHMemSize(SERVER_RING_BUFFER_SIZE, true));
+    shmFds[1] = ashmemCreateRegion("vt-client-ring", RingBuffer_getSHMemSize(CLIENT_RING_BUFFER_SIZE, true));
 
-    context->serverRing = RingBuffer_create(shmFds[0], SERVER_RING_BUFFER_SIZE);
+    context->serverRing = RingBuffer_create(shmFds[0], SERVER_RING_BUFFER_SIZE, true);
     if (!context->serverRing) return false;
 
-    context->clientRing = RingBuffer_create(shmFds[1], CLIENT_RING_BUFFER_SIZE);
+    context->clientRing = RingBuffer_create(shmFds[1], CLIENT_RING_BUFFER_SIZE, true);
     if (!context->clientRing) return false;
 
     for (int i = 0; i < RING_POOL_ARRAY_LEN; i++) {
-        shmFds[2+i] = ashmemCreateRegion("vt-ring-pool", RingBuffer_getSHMemSize(RING_POOL_BUFFER_SIZE));
-        context->ringPool[i].ring = RingBuffer_create(shmFds[2+i], RING_POOL_BUFFER_SIZE);
+        shmFds[2+i] = ashmemCreateRegion("vt-ring-pool", RingBuffer_getSHMemSize(RING_POOL_BUFFER_SIZE, true));
+        context->ringPool[i].ring = RingBuffer_create(shmFds[2+i], RING_POOL_BUFFER_SIZE, true);
         context->ringPool[i].ring->useSemaphores = true;
         context->ringPool[i].acquired = false;
         if (!context->ringPool[i].ring) return false;

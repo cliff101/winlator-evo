@@ -258,13 +258,13 @@ GLContext* createGLContext(JNIEnv* env, jobject obj, int clientFd) {
     context->clientFd = clientFd;
 
     int shmFds[2];
-    shmFds[0] = ashmemCreateRegion("gl-server-ring", RingBuffer_getSHMemSize(SERVER_RING_BUFFER_SIZE));
-    shmFds[1] = ashmemCreateRegion("gl-client-ring", RingBuffer_getSHMemSize(CLIENT_RING_BUFFER_SIZE));
+    shmFds[0] = ashmemCreateRegion("gl-server-ring", RingBuffer_getSHMemSize(SERVER_RING_BUFFER_SIZE, false));
+    shmFds[1] = ashmemCreateRegion("gl-client-ring", RingBuffer_getSHMemSize(CLIENT_RING_BUFFER_SIZE, false));
 
-    context->serverRing = RingBuffer_create(shmFds[0], SERVER_RING_BUFFER_SIZE);
+    context->serverRing = RingBuffer_create(shmFds[0], SERVER_RING_BUFFER_SIZE, false);
     if (!context->serverRing) goto error;
 
-    context->clientRing = RingBuffer_create(shmFds[1], CLIENT_RING_BUFFER_SIZE);
+    context->clientRing = RingBuffer_create(shmFds[1], CLIENT_RING_BUFFER_SIZE, false);
     if (!context->clientRing) goto error;
 
     int result = send_fds(clientFd, shmFds, 2, NULL, 0);

@@ -20,6 +20,12 @@
         uint32_t readSemaphore; \
         uint32_t writeSemaphore; \
         void* buffer; \
+    }; \
+    struct OffsetsWithoutSemaphores { \
+        uint32_t head; \
+        uint32_t tail; \
+        uint32_t status; \
+        void* buffer; \
     }
 
 #define SEMAPHORE_WAIT_TIMEOUT_NS 16000000
@@ -59,27 +65,32 @@ bool RingBuffer_hasStatus(RingBuffer* ring, uint32_t status) {
     return (atomic_load_explicit(ring->status, memory_order_seq_cst) & status);
 }
 
-RingBuffer* RingBuffer_create(int shmFd, uint32_t bufferSize) {
+RingBuffer* RingBuffer_create(int shmFd, uint32_t bufferSize, bool withSemaphores) {
     STRUCT_OFFSETS();
 
-    int shmSize = RingBuffer_getSHMemSize(bufferSize);
+    int shmSize = RingBuffer_getSHMemSize(bufferSize, withSemaphores);
     void* sharedData = mmap(NULL, shmSize, PROT_READ | PROT_WRITE, MAP_SHARED, shmFd, 0);
     if (sharedData == MAP_FAILED) return NULL;
     memset(sharedData, 0, shmSize);
 
     RingBuffer* ring = calloc(1, sizeof(RingBuffer));
     ring->useSemaphores = false;
+    ring->withSemaphores = withSemaphores;
     ring->sharedData = sharedData;
     ring->head = sharedData + offsetof(struct Offsets, head);
     ring->tail = sharedData + offsetof(struct Offsets, tail);
     ring->status = sharedData + offsetof(struct Offsets, status);
-    ring->writeSemaphore = sharedData + offsetof(struct Offsets, writeSemaphore);
-    ring->readSemaphore = sharedData + offsetof(struct Offsets, readSemaphore);
-    ring->buffer = sharedData + offsetof(struct Offsets, buffer);
     ring->bufferSize = bufferSize;
 
-    atomic_init(ring->writeSemaphore, bufferSize);
-    atomic_init(ring->readSemaphore, 0);
+    if (withSemaphores) {
+        ring->writeSemaphore = sharedData + offsetof(struct Offsets, writeSemaphore);
+        ring->readSemaphore = sharedData + offsetof(struct Offsets, readSemaphore);
+        ring->buffer = sharedData + offsetof(struct Offsets, buffer);
+
+        atomic_init(ring->writeSemaphore, bufferSize);
+        atomic_init(ring->readSemaphore, 0);
+    }
+    else ring->buffer = sharedData + offsetof(struct OffsetsWithoutSemaphores, buffer);
 
     RingBuffer_setStatus(ring, RING_STATUS_IDLE);
     return ring;
@@ -141,10 +152,10 @@ bool RingBuffer_write(RingBuffer* ring, const void* data, uint32_t size) {
     return true;
 }
 
-uint32_t RingBuffer_getSHMemSize(uint32_t bufferSize) {
+uint32_t RingBuffer_getSHMemSize(uint32_t bufferSize, bool withSemaphores) {
     STRUCT_OFFSETS();
 
-    return bufferSize + offsetof(struct Offsets, buffer);
+    return bufferSize + (withSemaphores ? offsetof(struct Offsets, buffer) : offsetof(struct OffsetsWithoutSemaphores, buffer));
 }
 
 void RingBuffer_free(RingBuffer* ring) {
@@ -152,7 +163,7 @@ void RingBuffer_free(RingBuffer* ring) {
 
     if (ring->sharedData) {
         RingBuffer_setStatus(ring, RING_STATUS_EXIT);
-        munmap(ring->sharedData, RingBuffer_getSHMemSize(ring->bufferSize));
+        munmap(ring->sharedData, RingBuffer_getSHMemSize(ring->bufferSize, ring->withSemaphores));
         ring->sharedData = NULL;
     }
 
