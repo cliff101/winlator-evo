@@ -33,6 +33,9 @@
     <string name="overlay_opacity">Overlay Opacity</string>
     <string name="opacity">Opacity</string>
     <string name="dead_zone">Dead Zone</string>
+    <string name="sensitivity">Sensitivity</string>
+    <string name="area_scale">Area Scale</string>
+    <string name="stick_scale">Stick Scale</string>
     <string name="profile">Profile</string>
     <string name="select_profile">Select Profile</string>
     <string name="profile_name">Profile Name</string>

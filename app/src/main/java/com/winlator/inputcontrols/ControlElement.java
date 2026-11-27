@@ -82,6 +82,8 @@ public class ControlElement {
     private float scale = 1.0f;
     private float opacity = 1.0f;
     private float deadZone = STICK_DEAD_ZONE;
+    private float sensitivity = STICK_SENSITIVITY;
+    private float stickScale = 1.0f;
     private short x;
     private short y;
     private int currentPointerId = -1;
@@ -256,6 +258,22 @@ public class ControlElement {
 
     public void setDeadZone(float deadZone) {
         this.deadZone = deadZone;
+    }
+
+    public float getSensitivity() {
+        return sensitivity;
+    }
+
+    public void setSensitivity(float sensitivity) {
+        this.sensitivity = sensitivity;
+    }
+
+    public float getStickScale() {
+        return stickScale;
+    }
+
+    public void setStickScale(float stickScale) {
+        this.stickScale = stickScale;
     }
 
     public short getX() {
@@ -648,39 +666,23 @@ public class ControlElement {
             case STICK: {
                 int cx = boundingBox.centerX();
                 int cy = boundingBox.centerY();
-                int oldColor = paint.getColor();
-                canvas.drawCircle(cx, cy, boundingBox.height() * 0.5f, paint);
-
                 float thumbstickX = currentPosition != null ? currentPosition.x : cx;
                 float thumbstickY = currentPosition != null ? currentPosition.y : cy;
-
-                short thumbRadius = (short) (snappingSize * 3.5f * scale);
-                paint.setStyle(Paint.Style.FILL);
-                paint.setColor(ColorUtils.setAlphaComponent(lightColor, 50));
-                canvas.drawCircle(thumbstickX, thumbstickY, thumbRadius, paint);
-
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setColor(oldColor);
-                canvas.drawCircle(thumbstickX, thumbstickY, thumbRadius + strokeWidth * 0.5f, paint);
+                drawStick(canvas, cx, cy, boundingBox.height() * 0.5f, thumbstickX, thumbstickY, snappingSize * 3.5f * scale);
                 break;
             }
             case FLOATING_STICK: {
+                float stickRadius = getFloatingStickRadius();
+                float thumbRadius = stickRadius * (3.5f / 6);
                 if (stickOrigin != null && currentPosition != null) {
-                    int oldColor = paint.getColor();
-                    canvas.drawCircle(stickOrigin.x, stickOrigin.y, snappingSize * 6, paint);
-
-                    float thumbRadius = snappingSize * 3.5f;
-                    paint.setStyle(Paint.Style.FILL);
-                    paint.setColor(ColorUtils.setAlphaComponent(lightColor, 50));
-                    canvas.drawCircle(currentPosition.x, currentPosition.y, thumbRadius, paint);
-
-                    paint.setStyle(Paint.Style.STROKE);
-                    paint.setColor(oldColor);
-                    canvas.drawCircle(currentPosition.x, currentPosition.y, thumbRadius + strokeWidth * 0.5f, paint);
+                    drawStick(canvas, stickOrigin.x, stickOrigin.y, stickRadius, currentPosition.x, currentPosition.y, thumbRadius);
                 }
                 else {
                     float radius = boundingBox.height() * 0.15f;
                     canvas.drawRoundRect(boundingBox.left, boundingBox.top, boundingBox.right, boundingBox.bottom, radius, radius, paint);
+                    if (inputControlsView.isEditMode()) {
+                        drawStick(canvas, boundingBox.centerX(), boundingBox.centerY(), stickRadius, boundingBox.centerX(), boundingBox.centerY(), thumbRadius);
+                    }
                 }
                 break;
             }
@@ -803,6 +805,24 @@ public class ControlElement {
         paint.setColorFilter(null);
     }
 
+    private void drawStick(Canvas canvas, float cx, float cy, float radius, float thumbX, float thumbY, float thumbRadius) {
+        Paint paint = inputControlsView.getPaint();
+        int oldColor = paint.getColor();
+        canvas.drawCircle(cx, cy, radius, paint);
+
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(ColorUtils.setAlphaComponent(getLightColor(), 50));
+        canvas.drawCircle(thumbX, thumbY, thumbRadius, paint);
+
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setColor(oldColor);
+        canvas.drawCircle(thumbX, thumbY, thumbRadius + paint.getStrokeWidth() * 0.5f, paint);
+    }
+
+    private float getFloatingStickRadius() {
+        return inputControlsView.getSnappingSize() * 6 * stickScale;
+    }
+
     public JSONObject toJSONObject() {
         try {
             JSONObject elementJSONObject = new JSONObject();
@@ -827,6 +847,8 @@ public class ControlElement {
             }
             if (propertyFlags.isSet(FLAG_MOUSE_MOVE_MODE)) elementJSONObject.put("mouseMoveMode", true);
             if ((type == Type.STICK || type == Type.FLOATING_STICK) && deadZone != STICK_DEAD_ZONE) elementJSONObject.put("deadZone", Float.valueOf(deadZone));
+            if ((type == Type.STICK || type == Type.FLOATING_STICK) && sensitivity != STICK_SENSITIVITY) elementJSONObject.put("sensitivity", Float.valueOf(sensitivity));
+            if (type == Type.FLOATING_STICK && stickScale != 1.0f) elementJSONObject.put("stickScale", Float.valueOf(stickScale));
 
             return elementJSONObject;
         }
@@ -917,7 +939,7 @@ public class ControlElement {
             else {
                 float offsetX, offsetY;
                 if (type == Type.FLOATING_STICK) {
-                    radius = inputControlsView.getSnappingSize() * 6;
+                    radius = getFloatingStickRadius();
                     offsetX = x - stickOrigin.x;
                     offsetY = y - stickOrigin.y;
                 }
@@ -948,7 +970,7 @@ public class ControlElement {
                 }
                 final boolean[] states = {deltaY <= -deadZone, deltaX >= deadZone, deltaY >= deadZone, deltaX <= -deadZone};
                 float distance = (float)Math.sqrt(Mathf.lengthSq(deltaX, deltaY));
-                float magnitude = distance > deadZone ? Math.min(1, (distance - deadZone) * STICK_SENSITIVITY) / distance : 0;
+                float magnitude = distance > deadZone ? Math.min(1, (distance - deadZone) / (1 - deadZone) * sensitivity) / distance : 0;
 
                 for (byte i = 0; i < 4; i++) {
                     float value = i == 1 || i == 3 ? deltaX : deltaY;

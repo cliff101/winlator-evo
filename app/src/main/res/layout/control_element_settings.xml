@@ -38,6 +38,7 @@
         </LinearLayout>
 
         <TextView
+            android:id="@+id/TVScale"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/scale"/>
@@ -84,6 +85,41 @@
                 app:step="5"
                 app:minValue="0"
                 app:maxValue="50" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/sensitivity" />
+
+            <com.winlator.widget.SeekBar
+                android:id="@+id/SBSensitivity"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:suffix="%"
+                app:step="10"
+                app:minValue="10"
+                app:maxValue="500" />
+
+            <LinearLayout
+                android:id="@+id/LLStickScale"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/stick_scale" />
+
+                <com.winlator.widget.SeekBar
+                    android:id="@+id/SBStickScale"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:suffix="%"
+                    app:step="5"
+                    app:minValue="50"
+                    app:maxValue="300" />
+            </LinearLayout>
         </LinearLayout>
 
         <LinearLayout

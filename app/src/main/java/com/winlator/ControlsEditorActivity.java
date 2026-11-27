@@ -149,6 +149,7 @@ public class ControlsEditorActivity extends AppCompatActivity implements View.On
             view.findViewById(R.id.LLMIDIKeyOptions).setVisibility(View.GONE);
             view.findViewById(R.id.LLRadialMenuOptions).setVisibility(View.GONE);
             view.findViewById(R.id.LLStickOptions).setVisibility(View.GONE);
+            view.findViewById(R.id.LLStickScale).setVisibility(View.GONE);
 
             switch (type) {
                 case BUTTON:
@@ -168,10 +169,15 @@ public class ControlsEditorActivity extends AppCompatActivity implements View.On
                     view.findViewById(R.id.LLRadialMenuOptions).setVisibility(View.VISIBLE);
                     break;
                 case STICK:
-                case FLOATING_STICK:
                     view.findViewById(R.id.LLStickOptions).setVisibility(View.VISIBLE);
                     break;
+                case FLOATING_STICK:
+                    view.findViewById(R.id.LLStickOptions).setVisibility(View.VISIBLE);
+                    view.findViewById(R.id.LLStickScale).setVisibility(View.VISIBLE);
+                    break;
             }
+
+            ((TextView)view.findViewById(R.id.TVScale)).setText(type == ControlElement.Type.FLOATING_STICK ? R.string.area_scale : R.string.scale);
 
             loadBindingSpinners(element, view);
         };
@@ -228,6 +234,21 @@ public class ControlsEditorActivity extends AppCompatActivity implements View.On
             profile.save();
         });
         sbDeadZone.setValue(element.getDeadZone() * 100);
+
+        SeekBar sbSensitivity = view.findViewById(R.id.SBSensitivity);
+        sbSensitivity.setOnValueChangeListener((seekBar, value) -> {
+            element.setSensitivity(value / 100.0f);
+            profile.save();
+        });
+        sbSensitivity.setValue(element.getSensitivity() * 100);
+
+        SeekBar sbStickScale = view.findViewById(R.id.SBStickScale);
+        sbStickScale.setOnValueChangeListener((seekBar, value) -> {
+            element.setStickScale(value / 100.0f);
+            profile.save();
+            inputControlsView.invalidate();
+        });
+        sbStickScale.setValue(element.getStickScale() * 100);
 
         CheckBox cbToggleSwitch = view.findViewById(R.id.CBToggleSwitch);
         cbToggleSwitch.setChecked(element.isToggleSwitch());
