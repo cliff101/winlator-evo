@@ -27,7 +27,7 @@ import org.json.JSONObject;
 import java.util.Arrays;
 
 public class ControlElement {
-    public static final float STICK_DEAD_ZONE = 0.15f;
+    public static final float STICK_DEAD_ZONE = 0.05f;
     public static final float DPAD_DEAD_ZONE = 0.3f;
     public static final float STICK_SENSITIVITY = 3.0f;
     public static final float TRACKPAD_MIN_SPEED = 0.8f;
@@ -41,7 +41,7 @@ public class ControlElement {
     public static final int FLAG_BOUNDING_BOX_NEEDS_UPDATE = 1<<4;
     public static final int FLAG_MOUSE_MOVE_MODE = 1<<5;
     public enum Type {
-        BUTTON, D_PAD, RANGE_BUTTON, STICK, TRACKPAD, MIDI_KEY, RADIAL_MENU;
+        BUTTON, D_PAD, RANGE_BUTTON, STICK, TRACKPAD, MIDI_KEY, RADIAL_MENU, FLOATING_STICK;
 
         public static String[] names() {
             Type[] types = values();
@@ -81,6 +81,7 @@ public class ControlElement {
     private Binding[] bindings = {Binding.NONE, Binding.NONE, Binding.NONE, Binding.NONE};
     private float scale = 1.0f;
     private float opacity = 1.0f;
+    private float deadZone = STICK_DEAD_ZONE;
     private short x;
     private short y;
     private int currentPointerId = -1;
@@ -92,6 +93,7 @@ public class ControlElement {
     private Range range;
     private byte orientation;
     private PointF currentPosition;
+    private PointF stickOrigin;
     private RangeScroller scroller;
     private CubicBezierInterpolator interpolator;
     private Object touchTime;
@@ -110,6 +112,7 @@ public class ControlElement {
         switch (type) {
             case D_PAD:
             case STICK:
+            case FLOATING_STICK:
                 bindings[0] = Binding.KEY_W;
                 bindings[1] = Binding.KEY_D;
                 bindings[2] = Binding.KEY_S;
@@ -247,6 +250,14 @@ public class ControlElement {
         this.opacity = opacity;
     }
 
+    public float getDeadZone() {
+        return deadZone;
+    }
+
+    public void setDeadZone(float deadZone) {
+        this.deadZone = deadZone;
+    }
+
     public short getX() {
         return x;
     }
@@ -330,6 +341,10 @@ public class ControlElement {
                 halfHeight = snappingSize * 6;
                 break;
             }
+            case FLOATING_STICK:
+                halfWidth = snappingSize * 12;
+                halfHeight = snappingSize * 9;
+                break;
             case RANGE_BUTTON: {
                 halfWidth = snappingSize * ((bindings.length * 4) / 2);
                 halfHeight = snappingSize * 2;
@@ -649,6 +664,26 @@ public class ControlElement {
                 canvas.drawCircle(thumbstickX, thumbstickY, thumbRadius + strokeWidth * 0.5f, paint);
                 break;
             }
+            case FLOATING_STICK: {
+                if (stickOrigin != null && currentPosition != null) {
+                    int oldColor = paint.getColor();
+                    canvas.drawCircle(stickOrigin.x, stickOrigin.y, snappingSize * 6, paint);
+
+                    float thumbRadius = snappingSize * 3.5f;
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(ColorUtils.setAlphaComponent(lightColor, 50));
+                    canvas.drawCircle(currentPosition.x, currentPosition.y, thumbRadius, paint);
+
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setColor(oldColor);
+                    canvas.drawCircle(currentPosition.x, currentPosition.y, thumbRadius + strokeWidth * 0.5f, paint);
+                }
+                else {
+                    float radius = boundingBox.height() * 0.15f;
+                    canvas.drawRoundRect(boundingBox.left, boundingBox.top, boundingBox.right, boundingBox.bottom, radius, radius, paint);
+                }
+                break;
+            }
             case TRACKPAD: {
                 float radius = boundingBox.height() * 0.15f;
                 canvas.drawRoundRect(boundingBox.left, boundingBox.top, boundingBox.right, boundingBox.bottom, radius, radius, paint);
@@ -791,6 +826,7 @@ public class ControlElement {
                 if (orientation != 0) elementJSONObject.put("orientation", orientation);
             }
             if (propertyFlags.isSet(FLAG_MOUSE_MOVE_MODE)) elementJSONObject.put("mouseMoveMode", true);
+            if ((type == Type.STICK || type == Type.FLOATING_STICK) && deadZone != STICK_DEAD_ZONE) elementJSONObject.put("deadZone", Float.valueOf(deadZone));
 
             return elementJSONObject;
         }
@@ -855,6 +891,9 @@ public class ControlElement {
                     if (currentPosition == null) currentPosition = new PointF();
                     currentPosition.set(x, y);
                 }
+                else if (type == Type.FLOATING_STICK) {
+                    stickOrigin = new PointF(x, y);
+                }
                 return handleTouchMove(pointerId, x, y);
             }
         }
@@ -862,7 +901,7 @@ public class ControlElement {
     }
 
     public boolean handleTouchMove(int pointerId, float x, float y) {
-        if (pointerId == currentPointerId && (type == Type.D_PAD || type == Type.STICK || type == Type.TRACKPAD)) {
+        if (pointerId == currentPointerId && (type == Type.D_PAD || type == Type.STICK || type == Type.TRACKPAD || type == Type.FLOATING_STICK)) {
             float deltaX, deltaY;
             Rect boundingBox = getBoundingBox();
             float radius = boundingBox.width() * 0.5f;
@@ -876,13 +915,18 @@ public class ControlElement {
                 currentPosition.set(x, y);
             }
             else {
-                float localX = x - boundingBox.left;
-                float localY = y - boundingBox.top;
-                float offsetX = localX - radius;
-                float offsetY = localY - radius;
+                float offsetX, offsetY;
+                if (type == Type.FLOATING_STICK) {
+                    radius = inputControlsView.getSnappingSize() * 6;
+                    offsetX = x - stickOrigin.x;
+                    offsetY = y - stickOrigin.y;
+                }
+                else {
+                    offsetX = x - boundingBox.left - radius;
+                    offsetY = y - boundingBox.top - radius;
+                }
 
-                float distance = Mathf.lengthSq(radius - localX, radius - localY);
-                if (distance > radius * radius) {
+                if (Mathf.lengthSq(offsetX, offsetY) > radius * radius) {
                     float angle = (float)Math.atan2(offsetY, offsetX);
                     offsetX = (float)(Math.cos(angle) * radius);
                     offsetY = (float)(Math.sin(angle) * radius);
@@ -892,18 +936,25 @@ public class ControlElement {
                 deltaY = Mathf.clamp(offsetY / radius, -1, 1);
             }
 
-            if (type == Type.STICK) {
+            if (type == Type.STICK || type == Type.FLOATING_STICK) {
                 if (currentPosition == null) currentPosition = new PointF();
-                currentPosition.x = boundingBox.left + deltaX * radius + radius;
-                currentPosition.y = boundingBox.top + deltaY * radius + radius;
-                final boolean[] states = {deltaY <= -STICK_DEAD_ZONE, deltaX >= STICK_DEAD_ZONE, deltaY >= STICK_DEAD_ZONE, deltaX <= -STICK_DEAD_ZONE};
+                if (type == Type.FLOATING_STICK) {
+                    currentPosition.x = stickOrigin.x + deltaX * radius;
+                    currentPosition.y = stickOrigin.y + deltaY * radius;
+                }
+                else {
+                    currentPosition.x = boundingBox.left + deltaX * radius + radius;
+                    currentPosition.y = boundingBox.top + deltaY * radius + radius;
+                }
+                final boolean[] states = {deltaY <= -deadZone, deltaX >= deadZone, deltaY >= deadZone, deltaX <= -deadZone};
+                float distance = (float)Math.sqrt(Mathf.lengthSq(deltaX, deltaY));
+                float magnitude = distance > deadZone ? Math.min(1, (distance - deadZone) * STICK_SENSITIVITY) / distance : 0;
 
                 for (byte i = 0; i < 4; i++) {
                     float value = i == 1 || i == 3 ? deltaX : deltaY;
                     Binding binding = getBindingAt(i);
                     if (binding.isGamepad()) {
-                        value = Mathf.clamp(Math.max(0, Math.abs(value) - 0.01f) * Mathf.sign(value) * STICK_SENSITIVITY, -1, 1);
-                        inputControlsView.handleInputEvent(binding, true, value);
+                        inputControlsView.handleInputEvent(binding, true, Mathf.clamp(value * magnitude, -1, 1));
                         this.states[i] = true;
                     }
                     else {
@@ -1010,7 +1061,7 @@ public class ControlElement {
                 if (propertyFlags.isSet(FLAG_VISIBLE)) handleRadialMenuClick(x, y);
                 inputControlsView.invalidate();
             }
-            else if (type == Type.RANGE_BUTTON || type == Type.D_PAD || type == Type.STICK || type == Type.TRACKPAD) {
+            else if (type == Type.RANGE_BUTTON || type == Type.D_PAD || type == Type.STICK || type == Type.TRACKPAD || type == Type.FLOATING_STICK) {
                 for (byte i = 0; i < states.length; i++) {
                     if (states[i]) inputControlsView.handleInputEvent(getBindingAt(i), false);
                     states[i] = false;
@@ -1021,7 +1072,8 @@ public class ControlElement {
                     propertyFlags.unset(FLAG_PRESSED);
                     inputControlsView.invalidate();
                 }
-                else if (type == Type.STICK) {
+                else if (type == Type.STICK || type == Type.FLOATING_STICK) {
+                    stickOrigin = null;
                     inputControlsView.invalidate();
                 }
 

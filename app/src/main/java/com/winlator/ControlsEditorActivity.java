@@ -148,6 +148,7 @@ public class ControlsEditorActivity extends AppCompatActivity implements View.On
             view.findViewById(R.id.LLRangeOptions).setVisibility(View.GONE);
             view.findViewById(R.id.LLMIDIKeyOptions).setVisibility(View.GONE);
             view.findViewById(R.id.LLRadialMenuOptions).setVisibility(View.GONE);
+            view.findViewById(R.id.LLStickOptions).setVisibility(View.GONE);
 
             switch (type) {
                 case BUTTON:
@@ -165,6 +166,10 @@ public class ControlsEditorActivity extends AppCompatActivity implements View.On
                 case RADIAL_MENU:
                     ((NumberPicker)view.findViewById(R.id.NPBindings)).setValue(element.getBindingCount());
                     view.findViewById(R.id.LLRadialMenuOptions).setVisibility(View.VISIBLE);
+                    break;
+                case STICK:
+                case FLOATING_STICK:
+                    view.findViewById(R.id.LLStickOptions).setVisibility(View.VISIBLE);
                     break;
             }
 
@@ -216,6 +221,13 @@ public class ControlsEditorActivity extends AppCompatActivity implements View.On
             inputControlsView.invalidate();
         });
         sbOpacity.setValue(element.getOpacity() * 100);
+
+        SeekBar sbDeadZone = view.findViewById(R.id.SBDeadZone);
+        sbDeadZone.setOnValueChangeListener((seekBar, value) -> {
+            element.setDeadZone(value / 100.0f);
+            profile.save();
+        });
+        sbDeadZone.setValue(element.getDeadZone() * 100);
 
         CheckBox cbToggleSwitch = view.findViewById(R.id.CBToggleSwitch);
         cbToggleSwitch.setChecked(element.isToggleSwitch());
@@ -308,7 +320,7 @@ public class ControlsEditorActivity extends AppCompatActivity implements View.On
                 }
             }
         }
-        else if (type == ControlElement.Type.D_PAD || type == ControlElement.Type.STICK || type == ControlElement.Type.TRACKPAD) {
+        else if (type == ControlElement.Type.D_PAD || type == ControlElement.Type.STICK || type == ControlElement.Type.TRACKPAD || type == ControlElement.Type.FLOATING_STICK) {
             loadBindingSpinner(element, container, 0, R.string.binding_up);
             loadBindingSpinner(element, container, 1, R.string.binding_right);
             loadBindingSpinner(element, container, 2, R.string.binding_down);

@@ -382,9 +382,14 @@ public class InputControlsView extends View {
 
                     touchpadView.setPointerButtonLeftEnabled(true);
                     for (ControlElement element : profile.getElements()) {
-                        if (element.handleTouchDown(pointerId, x, y)) handled = true;
+                        if (element.getType() != ControlElement.Type.FLOATING_STICK && element.handleTouchDown(pointerId, x, y)) handled = true;
                         if (element.getBindingAt(0) == Binding.MOUSE_LEFT_BUTTON && element.getLastBindingIndex() == 0) {
                             touchpadView.setPointerButtonLeftEnabled(false);
+                        }
+                    }
+                    if (!handled) {
+                        for (ControlElement element : profile.getElements()) {
+                            if (element.getType() == ControlElement.Type.FLOATING_STICK && element.handleTouchDown(pointerId, x, y)) handled = true;
                         }
                     }
                     if (!handled) touchpadView.onTouchEvent(event);

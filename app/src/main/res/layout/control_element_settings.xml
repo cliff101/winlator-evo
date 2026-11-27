@@ -66,6 +66,27 @@
             app:maxValue="100" />
 
         <LinearLayout
+            android:id="@+id/LLStickOptions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/dead_zone" />
+
+            <com.winlator.widget.SeekBar
+                android:id="@+id/SBDeadZone"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:suffix="%"
+                app:step="5"
+                app:minValue="0"
+                app:maxValue="50" />
+        </LinearLayout>
+
+        <LinearLayout
             android:id="@+id/LLRangeOptions"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
