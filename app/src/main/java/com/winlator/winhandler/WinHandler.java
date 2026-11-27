@@ -8,6 +8,7 @@ import com.winlator.core.Callback;
 import com.winlator.core.DefaultVersion;
 import com.winlator.core.FileUtils;
 import com.winlator.core.GeneralComponents;
+import com.winlator.core.SteamInstaller;
 import com.winlator.core.StringUtils;
 import com.winlator.xserver.XServer;
 
@@ -362,7 +363,8 @@ public class WinHandler {
                 int requestLength = receiveData.getInt();
                 byte[] data = new byte[requestLength];
                 socket.receive(new DatagramPacket(data, data.length));
-                FileUtils.openIntent(activity, new String(data));
+                String url = new String(data);
+                if (!SteamInstaller.handleUrl(activity, url)) FileUtils.openIntent(activity, url);
                 break;
             }
             case RequestCodes.MIDI_OPEN: {

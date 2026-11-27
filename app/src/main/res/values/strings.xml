@@ -358,5 +358,9 @@
     <string name="fgs_notification_content_container_foreground">There is a container session running</string>
     <string name="fgs_notification_content_else">Winlator is running in the background</string>
     <string name="save_mem_on_run_from_steam">Save memory on run from Steam</string>
+    <string name="steam_downloading">Downloading Steam…</string>
+    <string name="steam_installing">Installing Steam…</string>
+    <string name="steam_download_failed">Steam download failed. Check the internet connection.</string>
+    <string name="steam_install_failed">Steam installation did not finish.</string>
     <string name="present_mode">Present Mode</string>
 </resources>
