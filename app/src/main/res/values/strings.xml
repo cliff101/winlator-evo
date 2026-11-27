@@ -33,6 +33,7 @@
     <string name="overlay_opacity">Overlay Opacity</string>
     <string name="opacity">Opacity</string>
     <string name="dead_zone">Dead Zone</string>
+    <string name="remember_selection">Remember selection</string>
     <string name="sensitivity">Sensitivity</string>
     <string name="area_scale">Area Scale</string>
     <string name="stick_scale">Stick Scale</string>

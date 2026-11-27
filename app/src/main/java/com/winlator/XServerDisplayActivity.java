@@ -621,12 +621,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             rootView.addView(frameRating);
         }
 
-        if (shortcut != null) {
-            String controlsProfile = shortcut.getExtra("controlsProfile");
-            if (!controlsProfile.isEmpty()) {
-                ControlsProfile profile = inputControlsManager.getProfile(Integer.parseInt(controlsProfile));
-                if (profile != null) showInputControls(profile);
-            }
+        String controlsProfile = shortcut != null ? shortcut.getExtra("controlsProfile") : "";
+        if (controlsProfile.isEmpty()) controlsProfile = container.getExtra("controlsProfile");
+        if (!controlsProfile.isEmpty()) {
+            ControlsProfile profile = inputControlsManager.getProfile(Integer.parseInt(controlsProfile));
+            if (profile != null) showInputControls(profile);
         }
 
         if (MainActivity.DEBUG_MODE) rootView.addView(AppUtils.createDebugMsgTextView(this));
@@ -661,6 +660,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         final CheckBox cbShowTouchscreenControls = dialog.findViewById(R.id.CBShowTouchscreenControls);
         cbShowTouchscreenControls.setChecked(inputControlsView.isShowTouchscreenControls());
 
+        final CheckBox cbRememberSelection = dialog.findViewById(R.id.CBRememberSelection);
+        cbRememberSelection.setChecked(!container.getExtra("controlsProfile").isEmpty());
+
         dialog.findViewById(R.id.BTSettings).setOnClickListener((v) -> {
             int position = sProfile.getSelectedItemPosition();
             Intent intent = new Intent(this, MainActivity.class);
@@ -682,6 +684,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 showInputControls(inputControlsManager.getProfiles().get(position - 1));
             }
             else hideInputControls();
+
+            if (cbRememberSelection.isChecked() && position > 0) {
+                container.putExtra("controlsProfile", String.valueOf(inputControlsManager.getProfiles().get(position - 1).id));
+            }
+            else container.putExtra("controlsProfile", null);
+            container.saveData();
         });
 
         dialog.show();
