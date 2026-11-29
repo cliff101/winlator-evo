@@ -21,7 +21,7 @@ public class Container {
     public static final String DEFAULT_SCREEN_SIZE = "1280x720";
     public static final String DEFAULT_AUDIO_DRIVER = AudioDrivers.ALSA;
     public static final String DEFAULT_DXWRAPPER = DXWrappers.DXVK;
-    public static final String DEFAULT_WINCOMPONENTS = "direct3d=1,directsound=1,directmusic=1,directshow=0,directplay=0,xaudio=1,vcrun2005=0,vcrun2010=1,wmdecoder=1,vb6run=0";
+    public static final String DEFAULT_WINCOMPONENTS = "direct3d=1,directsound=1,directmusic=1,directshow=0,directplay=0,xaudio=1,vcrun2005=0,vcrun2010=1,wmdecoder=1,vb6run=1";
     public static final String FALLBACK_WINCOMPONENTS = "direct3d=0,directsound=0,directmusic=0,directshow=0,directplay=0,xaudio=0,vcrun2005=0,vcrun2010=0,wmdecoder=0,vb6run=0";
     public static final String DEFAULT_DRIVES = "D:"+AppUtils.DIRECTORY_DOWNLOADS +"E:"+AppUtils.INTERNAL_STORAGE;
     public static final byte STARTUP_SELECTION_NORMAL = 0;
@@ -369,7 +369,8 @@ public class Container {
                     break;
                 case "extraData" : {
                     JSONObject extraData = data.getJSONObject(key);
-                    checkObsoleteOrMissingProperties(extraData);
+                    // win components missing from the applied state were never installed
+                    checkObsoleteOrMissingProperties(extraData, FALLBACK_WINCOMPONENTS);
                     setExtraData(extraData);
                     break;
                 }
@@ -390,6 +391,10 @@ public class Container {
     }
 
     public static void checkObsoleteOrMissingProperties(JSONObject data) {
+        checkObsoleteOrMissingProperties(data, DEFAULT_WINCOMPONENTS);
+    }
+
+    public static void checkObsoleteOrMissingProperties(JSONObject data, String defaultWinComponents) {
         try {
             if (data.has("extraData")) {
                 JSONObject extraData = data.getJSONObject("extraData");
@@ -403,7 +408,7 @@ public class Container {
                 }
             }
 
-            KeyValueSet wincomponents1 = new KeyValueSet(DEFAULT_WINCOMPONENTS);
+            KeyValueSet wincomponents1 = new KeyValueSet(defaultWinComponents);
             KeyValueSet wincomponents2 = new KeyValueSet(data.getString("wincomponents"));
             String result = "";
 
