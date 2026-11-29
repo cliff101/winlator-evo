@@ -139,8 +139,12 @@ public class ContentDialog extends Dialog {
     }
 
     public static void alert(Context context, int msgResId, Runnable callback) {
+        alert(context, context.getString(msgResId), callback);
+    }
+
+    public static void alert(Context context, String message, Runnable callback) {
         ContentDialog dialog = new ContentDialog(context);
-        dialog.setMessage(msgResId, R.drawable.content_dialog_type_alert);
+        dialog.setMessage(message, R.drawable.content_dialog_type_alert);
         dialog.setOnConfirmCallback(callback);
         dialog.findViewById(R.id.BTCancel).setVisibility(View.GONE);
         dialog.show();
