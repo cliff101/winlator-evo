@@ -17,6 +17,8 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.Iterator;
 import java.util.Locale;
 
@@ -44,6 +46,11 @@ public abstract class WineUtils {
         0x48, (byte)0xbe, 0, 0, 0, 0, 0x10, 0, 0, 0,
         0x48, (byte)0xbf, 0, 0, 0, 0, 0x50, 0, 0, 0
     };
+    private static final String[] VIDEO_RENDERER_DEFAULT_KEYS = {
+        "Software\\Classes\\CLSID\\{083863F1-70DE-11D0-BD40-00A0C911CE86}\\Instance\\{6BC1CFFA-8FC1-4261-AC22-CFB4CC38DB50}",
+        "Software\\Classes\\Wow6432Node\\CLSID\\{083863F1-70DE-11D0-BD40-00A0C911CE86}\\Instance\\{6BC1CFFA-8FC1-4261-AC22-CFB4CC38DB50}"
+    };
+    private static final int MERIT_UNLIKELY = 0x00200000;
 
     public static void createDosdevicesSymlinks(Container container, boolean addDriveCDRom) {
         File rootDir = container.getRootDir();
@@ -159,6 +166,9 @@ public abstract class WineUtils {
                 setupSystemFonts(registryEditor);
                 FileUtils.writeString(corefontsAddedFile, String.valueOf(System.currentTimeMillis()));
             }
+
+            // the VMR-7 created by the default video renderer draws to the primary surface, hidden behind the windows
+            for (String key : VIDEO_RENDERER_DEFAULT_KEYS) setFilterMerit(registryEditor, key, MERIT_UNLIKELY);
         }
 
         final String[] direct3dLibs = {"d3d8", "d3d9", "d3d10", "d3d10_1", "d3d10core", "d3d11", "d3d12", "d3d12core", "ddraw", "dxgi", "wined3d"};
@@ -174,6 +184,13 @@ public abstract class WineUtils {
             registryEditor.setStringValue("Software\\Wine\\AddonsURL", null, "https://raw.githubusercontent.com/brunodev85/winlator/main/wine_addons/");
             registryEditor.setStringValue("Software\\Wine\\Drivers", "Graphics", "x11");
         }
+    }
+
+    private static void setFilterMerit(WineRegistryEditor registryEditor, String key, int merit) {
+        byte[] filterData = registryEditor.getHexValues(key, "FilterData");
+        if (filterData == null || filterData.length < 8) return;
+        ByteBuffer.wrap(filterData).order(ByteOrder.LITTLE_ENDIAN).putInt(4, merit);
+        registryEditor.setHexValues(key, "FilterData", filterData);
     }
 
     public static void changeBrowsersRegistryKey(Container container, boolean useAndroidBrowser) {
