@@ -499,7 +499,7 @@
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="horizontal"
+                        android:orientation="vertical"
                         android:gravity="center_horizontal">
 
                         <Button
@@ -509,6 +509,14 @@
                             android:layout_height="wrap_content"
                             android:layout_gravity="center_horizontal"
                             android:text="@string/reinstall_system_files" />
+
+                        <Button
+                            style="@style/ButtonNeutral"
+                            android:id="@+id/BTMarkAsGame"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="@string/mark_as_game" />
                     </LinearLayout>
                 </LinearLayout>
 

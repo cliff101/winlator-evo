@@ -26,8 +26,10 @@ import androidx.preference.PreferenceManager;
 
 import com.google.android.material.navigation.NavigationView;
 import com.winlator.contentdialog.AboutDialog;
+import com.winlator.contentdialog.ContentDialog;
 import com.winlator.core.AppUtils;
 import com.winlator.core.Callback;
+import com.winlator.core.GameCategory;
 import com.winlator.core.LocaleHelper;
 import com.winlator.core.PreloaderDialog;
 import com.winlator.xenvironment.RootFSInstaller;
@@ -39,6 +41,7 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
     public static final byte OPEN_FILE_REQUEST_CODE = 2;
     public static final byte EDIT_INPUT_CONTROLS_REQUEST_CODE = 3;
     public static final byte OPEN_DIRECTORY_REQUEST_CODE = 4;
+    public static final byte MANAGE_UNKNOWN_APP_SOURCES_REQUEST_CODE = 5;
     private DrawerLayout drawerLayout;
     public final PreloaderDialog preloaderDialog = new PreloaderDialog(this);
     private boolean editInputControls = false;
@@ -79,7 +82,7 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
             actionBar.setHomeAsUpIndicator(R.drawable.icon_action_bar_menu);
             onNavigationItemSelected(navigationView.getMenu().findItem(menuItemId));
             navigationView.setCheckedItem(menuItemId);
-            if (!requestAppPermissions()) RootFSInstaller.installIfNeeded(this);
+            if (!requestAppPermissions()) RootFSInstaller.installIfNeeded(this, this::askToMarkAsGame);
 
             int containerId = intent.getIntExtra("container_id", 0);
             String startPath = intent.getStringExtra("start_path");
@@ -99,7 +102,7 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == PERMISSION_WRITE_EXTERNAL_STORAGE_REQUEST_CODE) {
             if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                RootFSInstaller.installIfNeeded(this);
+                RootFSInstaller.installIfNeeded(this, this::askToMarkAsGame);
             }
             else finish();
         }
@@ -113,6 +116,9 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
                 openFileCallback.call(data.getData());
                 openFileCallback = null;
             }
+        }
+        else if (requestCode == MainActivity.MANAGE_UNKNOWN_APP_SOURCES_REQUEST_CODE && getPackageManager().canRequestPackageInstalls()) {
+            GameCategory.reinstall(this);
         }
     }
 
@@ -148,6 +154,20 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
 
     public void setOpenFileCallback(Callback<Uri> openFileCallback) {
         this.openFileCallback = openFileCallback;
+    }
+
+    private void askToMarkAsGame() {
+        if (GameCategory.isOwnInstaller(this)) {
+            GameCategory.apply(this);
+            if (preferences.getBoolean("game_category_pending", false)) {
+                preferences.edit().remove("game_category_pending").apply();
+                GameCategory.reenter(this);
+            }
+        }
+        else if (!preferences.getBoolean("game_category_asked", false)) {
+            preferences.edit().putBoolean("game_category_asked", true).apply();
+            ContentDialog.confirm(this, R.string.do_you_want_to_mark_winlator_as_game, () -> GameCategory.reinstall(this));
+        }
     }
 
     private boolean requestAppPermissions() {

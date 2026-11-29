@@ -48,6 +48,7 @@ import com.winlator.core.ArrayUtils;
 import com.winlator.core.Callback;
 import com.winlator.core.DefaultVersion;
 import com.winlator.core.FileUtils;
+import com.winlator.core.GameCategory;
 import com.winlator.core.GeneralComponents;
 import com.winlator.core.LocaleHelper;
 import com.winlator.core.PreloaderDialog;
@@ -213,7 +214,15 @@ public class SettingsFragment extends Fragment {
         final int oldLCIndex = sLanguage.getSelectedItemPosition();
 
         view.findViewById(R.id.BTReinstallSystemFiles).setOnClickListener((v) -> {
-            ContentDialog.confirm(context, R.string.do_you_want_to_reinstall_system_files, () -> RootFSInstaller.install((MainActivity)getActivity()));
+            ContentDialog.confirm(context, R.string.do_you_want_to_reinstall_system_files, () -> RootFSInstaller.install((MainActivity)getActivity(), null));
+        });
+
+        View btMarkAsGame = view.findViewById(R.id.BTMarkAsGame);
+        if (GameCategory.isOwnInstaller(context)) {
+            btMarkAsGame.setVisibility(View.GONE);
+        }
+        else btMarkAsGame.setOnClickListener((v) -> {
+            ContentDialog.confirm(context, R.string.do_you_want_to_mark_winlator_as_game, () -> GameCategory.reinstall((MainActivity)getActivity()));
         });
 
         loadGamepadPlayerConfigs(view);

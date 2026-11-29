@@ -272,6 +272,8 @@
     <string name="custom_device">Custom Device</string>
     <string name="reinstall_system_files">Reinstall System Files</string>
     <string name="do_you_want_to_reinstall_system_files">Do you want to reinstall system files?</string>
+    <string name="mark_as_game">Mark as Game</string>
+    <string name="do_you_want_to_mark_winlator_as_game">Some phones only enable their game features for apps marked as games by the installer. Do you want to reinstall Winlator once to mark it as a game? Your data will be kept.</string>
     <string name="mouse">Mouse</string>
     <string name="cursor_size">Cursor Size</string>
     <string name="color">Color</string>
