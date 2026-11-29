@@ -34,5 +34,9 @@
     "wmdecoder" : {
         "dlnames": ["wmvcore", "wmasf", "wmadmod", "wmvdecod"],
         "restoreBuiltinDlls": true
+    },
+    "vb6run" : {
+        "dlnames": ["msvbvm60"],
+        "restoreBuiltinDlls": false
     }
 }
