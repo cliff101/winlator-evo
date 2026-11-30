@@ -1,6 +1,7 @@
 package com.winlator.core;
 
 import android.content.Context;
+import android.content.res.Resources;
 
 import com.winlator.container.Container;
 import com.winlator.container.Drive;
@@ -165,6 +166,12 @@ public abstract class WineUtils {
             if (!corefontsAddedFile.isFile()) {
                 setupSystemFonts(registryEditor);
                 FileUtils.writeString(corefontsAddedFile, String.valueOf(System.currentTimeMillis()));
+            }
+
+            if (CJKFallbackFont.install(new File(rootDir, RootFS.WINEPREFIX+"/drive_c/windows/Fonts"), Resources.getSystem().getConfiguration().getLocales())) {
+                String[] cjkFont = {CJKFallbackFont.FAMILY+" (TrueType)", CJKFallbackFont.FILE_NAME};
+                registryEditor.setStringValues("Software\\Microsoft\\Windows\\CurrentVersion\\Fonts", cjkFont);
+                registryEditor.setStringValues("Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts", cjkFont);
             }
 
             // the VMR-7 created by the default video renderer draws to the primary surface, hidden behind the windows
