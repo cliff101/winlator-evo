@@ -125,7 +125,7 @@ public abstract class GeneralComponents {
                 items = new String[]{DefaultVersion.BOX64};
                 break;
             case TURNIP:
-                items = new String[]{DefaultVersion.TURNIP};
+                items = new String[]{DefaultVersion.TURNIP, DefaultVersion.PREVIOUS_TURNIP};
                 break;
             case DXVK:
                 items = new String[]{DefaultVersion.MINOR_DXVK, DefaultVersion.MAJOR_DXVK};
