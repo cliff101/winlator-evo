@@ -3,7 +3,6 @@ package com.winlator.core;
 import com.winlator.XServerDisplayActivity;
 import com.winlator.container.Container;
 import com.winlator.container.DXWrappers;
-import com.winlator.win32.PEParser;
 import com.winlator.winhandler.OnPreExecListener;
 import com.winlator.winhandler.WinEnums;
 import com.winlator.winhandler.WinHandler;
@@ -86,16 +85,6 @@ public class Win32AppWorkarounds implements OnPreExecListener {
             for (Workaround workaround2 : ((MultiWorkaround)workaround).list) applyWorkaround(workaround2);
         }
         else applyWorkaround(workaround);
-    }
-
-    public void applyExecutableWorkarounds(File executableFile, EnvVars envVars) {
-        for (String dll : PEParser.getImportedDlls(executableFile)) {
-            if (dll.equalsIgnoreCase("msvbvm60.dll")) {
-                // box64 dynarec breaks the string comparisons of the VB6 runtime with the faster flag modes
-                envVars.put("BOX64_DYNAREC_SAFEFLAGS", "2");
-                envVars.put("BOX64_DYNAREC_NATIVEFLAGS", "0");
-            }
-        }
     }
 
     private void setProcessAffinity(Window window, int processAffinity) {

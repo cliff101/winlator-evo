@@ -12,7 +12,6 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -23,7 +22,6 @@ import java.util.Stack;
 public class PEParser {
     private static final byte RT_ICON = 3;
     private static final byte RT_VERSION = 16;
-    private static final int HEADERS_SIZE = 4096;
     private final File peFile;
     private int resourcesRVA = 0;
     private int resourcesOffset = 0;
@@ -494,57 +492,6 @@ public class PEParser {
             return fileVersionInfo;
         }
         else return null;
-    }
-
-    public static ArrayList<String> getImportedDlls(File peFile) {
-        ArrayList<String> dlls = new ArrayList<>();
-        if (!peFile.isFile()) return dlls;
-
-        try (RandomAccessFile file = new RandomAccessFile(peFile, "r")) {
-            ByteBuffer headers = ByteBuffer.allocate(HEADERS_SIZE).order(ByteOrder.LITTLE_ENDIAN);
-            headers.limit(Math.max(file.read(headers.array()), 0));
-            if (headers.getShort(0) != 0x5a4d) return dlls;
-
-            int fileHeaderOffset = headers.getInt(60) + 4;
-            if (headers.getInt(fileHeaderOffset - 4) != 0x4550) return dlls;
-            int numberOfSections = Short.toUnsignedInt(headers.getShort(fileHeaderOffset + 2));
-            int optionalHeaderOffset = fileHeaderOffset + 20;
-            int sectionsOffset = optionalHeaderOffset + Short.toUnsignedInt(headers.getShort(fileHeaderOffset + 16));
-            boolean pe32Plus = headers.getShort(optionalHeaderOffset) == 0x20b;
-            int importRVA = headers.getInt(optionalHeaderOffset + (pe32Plus ? 120 : 104));
-
-            byte[] descriptor = new byte[20];
-            byte[] nameBytes = new byte[256];
-            for (int rva = importRVA; rva != 0; rva += descriptor.length) {
-                long offset = rvaToFileOffset(headers, sectionsOffset, numberOfSections, rva);
-                if (offset < 0) break;
-                file.seek(offset);
-                file.readFully(descriptor);
-
-                int nameRVA = ByteBuffer.wrap(descriptor).order(ByteOrder.LITTLE_ENDIAN).getInt(12);
-                long nameOffset = rvaToFileOffset(headers, sectionsOffset, numberOfSections, nameRVA);
-                if (nameRVA == 0 || nameOffset < 0) break;
-                file.seek(nameOffset);
-                int length = file.read(nameBytes);
-                if (length <= 0) break;
-                dlls.add(StringUtils.fromANSIString(Arrays.copyOf(nameBytes, length)));
-            }
-        }
-        catch (IOException | IndexOutOfBoundsException e) {}
-        return dlls;
-    }
-
-    private static long rvaToFileOffset(ByteBuffer headers, int sectionsOffset, int numberOfSections, int rva) {
-        for (int i = 0, offset = sectionsOffset; i < numberOfSections; i++, offset += 40) {
-            int virtualSize = headers.getInt(offset + 8);
-            int virtualAddress = headers.getInt(offset + 12);
-            int sizeOfRawData = headers.getInt(offset + 16);
-            int pointerToRawData = headers.getInt(offset + 20);
-            if (rva >= virtualAddress && rva < virtualAddress + Math.max(virtualSize, sizeOfRawData)) {
-                return Integer.toUnsignedLong(pointerToRawData) + (rva - virtualAddress);
-            }
-        }
-        return -1;
     }
 
     public static Bitmap extractIcon(File peFile) {

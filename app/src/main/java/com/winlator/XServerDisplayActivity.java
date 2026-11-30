@@ -70,7 +70,6 @@ import com.winlator.inputcontrols.InputControlsManager;
 import com.winlator.math.Mathf;
 import com.winlator.renderer.GLRenderer;
 import com.winlator.services.ForegroundService;
-import com.winlator.win32.MSLink;
 import com.winlator.widget.FrameRating;
 import com.winlator.widget.InputControlsView;
 import com.winlator.widget.MagnifierView;
@@ -520,9 +519,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             String guestExecutable = "wine explorer /desktop="+desktopName+","+xServer.screenInfo+" "+getWineStartCommand();
             guestProgramLauncherComponent.setGuestExecutable(guestExecutable);
 
-            File executableFile = getExecutableFile();
-            if (executableFile != null) win32AppWorkarounds.applyExecutableWorkarounds(executableFile, envVars);
-
             envVars.putAll(container.getEnvVars());
             if (shortcut != null) envVars.putAll(shortcut.getExtra("envVars"));
             if (!envVars.has("WINEESYNC")) envVars.put("WINEESYNC", "1");
@@ -970,20 +966,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     private boolean isGenerateWineprefix() {
         return getIntent().getBooleanExtra("generate_wineprefix", false);
-    }
-
-    private File getExecutableFile() {
-        if (shortcut != null) {
-            if (shortcut.path.contains("://")) return null;
-            if (shortcut.isLinkPath()) {
-                MSLink.LinkInfo linkInfo = MSLink.extractLinkInfo(shortcut.getLinkFile());
-                return linkInfo != null ? new File(WineUtils.dosToUnixPath(linkInfo.targetPath, container)) : null;
-            }
-            return new File(WineUtils.dosToUnixPath(shortcut.path, container));
-        }
-
-        String execPath = getIntent().getStringExtra("exec_path");
-        return execPath != null ? new File(execPath) : null;
     }
 
     private String getWineStartCommand() {
