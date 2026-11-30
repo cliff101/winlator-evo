@@ -12,6 +12,7 @@ import android.graphics.PointF;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.media.AudioManager;
+import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
@@ -38,7 +39,15 @@ import java.util.TimerTask;
 
 public class InputControlsView extends View {
     public static final float DEFAULT_OVERLAY_OPACITY = 0.4f;
+    // redrawing the controls at the display refresh rate while a finger moves takes CPU and GPU time from the game
+    private static final long MIN_REDRAW_INTERVAL = 33;
     private boolean editMode = false;
+    private long lastDrawTime;
+    private boolean redrawPending = false;
+    private final Runnable redrawRunnable = () -> {
+        redrawPending = false;
+        super.invalidate();
+    };
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private ColorFilter lightColorFilter;
     private ColorFilter darkColorFilter;
@@ -91,7 +100,25 @@ public class InputControlsView extends View {
     }
 
     @Override
+    public void invalidate() {
+        if (editMode) {
+            super.invalidate();
+            return;
+        }
+
+        long delay = lastDrawTime + MIN_REDRAW_INTERVAL - SystemClock.uptimeMillis();
+        if (delay <= 0) {
+            super.invalidate();
+        }
+        else if (!redrawPending) {
+            redrawPending = true;
+            postDelayed(redrawRunnable, delay);
+        }
+    }
+
+    @Override
     protected synchronized void onDraw(Canvas canvas) {
+        lastDrawTime = SystemClock.uptimeMillis();
         int width = getWidth();
         int height = getHeight();
 
