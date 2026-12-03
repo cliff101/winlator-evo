@@ -51,6 +51,7 @@ void GLVertexArrayObject_setAttribState(GLClientState* clientState, GLuint index
 }
 
 void GLVertexArrayObject_setBound(GLClientState* clientState, GLuint id) {
+    GLVertexArrayObject* oldVAO = clientState->vao;
     if (id > 0) {
         GLVertexArrayObject* vao = SparseArray_get(&clientState->vertexArrays, id);
         if (!vao) {
@@ -60,13 +61,21 @@ void GLVertexArrayObject_setBound(GLClientState* clientState, GLuint id) {
         clientState->vao = vao;
     }
     else clientState->vao = &clientState->defaultVAO;
+
+    // only the element array buffer binding belongs to the vertex array object
+    if (oldVAO && oldVAO != clientState->vao) {
+        uint8_t elementArrayIndex = indexOfGLTarget(GL_ELEMENT_ARRAY_BUFFER);
+        for (int i = 0; i < MAX_BUFFER_TARGETS; i++) {
+            if (i != elementArrayIndex) clientState->vao->buffer[i] = oldVAO->buffer[i];
+        }
+    }
 }
 
 void GLVertexArrayObject_delete(GLClientState* clientState, GLuint id) {
     GLVertexArrayObject* vao;
     if (id > 0) {
         vao = SparseArray_get(&clientState->vertexArrays, id);
-        if (vao == clientState->vao) clientState->vao = &clientState->defaultVAO;
+        if (vao == clientState->vao) GLVertexArrayObject_setBound(clientState, 0);
     }
     else vao = &clientState->defaultVAO;
     if (!vao) return;
