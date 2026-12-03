@@ -3,10 +3,11 @@
 set -e
 
 WINE_REPO=https://github.com/cliff101/wine-10.10-custom.git
-WINE_COMMIT=20d3250ee79458659cf25e97b721e0167bce2b2c
+WINE_COMMIT=924092470641705438dbb135f3c229ea60391bb5
 # same install prefix as the Wine in rootfs.tzst, its paths are compiled into wineserver
 PREFIX=/root/wine-build/wine-install-wow64
-FILES="bin/wineserver lib/wine/i386-windows/winegstreamer.dll lib/wine/x86_64-windows/winegstreamer.dll"
+FILES="bin/wineserver lib/wine/i386-windows/winegstreamer.dll lib/wine/x86_64-windows/winegstreamer.dll
+lib/wine/i386-windows/qasf.dll lib/wine/x86_64-windows/qasf.dll"
 DEPS="gcc make flex bison pkg-config python3 git zstd libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev"
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -40,7 +41,7 @@ if [ ! -f Makefile ]; then
 fi
 make -j"$(nproc)" __tooldeps__
 make -j"$(nproc)" server/wineserver dlls/winegstreamer/i386-windows/winegstreamer.dll \
-    dlls/winegstreamer/x86_64-windows/winegstreamer.dll
+    dlls/winegstreamer/x86_64-windows/winegstreamer.dll dlls/qasf/i386-windows/qasf.dll dlls/qasf/x86_64-windows/qasf.dll
 
 STAGE="$WORK/stage"
 rm -rf "$STAGE"
@@ -50,6 +51,8 @@ i686-w64-mingw32-strip -o "$STAGE/opt/wine/lib/wine/i386-windows/winegstreamer.d
     dlls/winegstreamer/i386-windows/winegstreamer.dll
 x86_64-w64-mingw32-strip -o "$STAGE/opt/wine/lib/wine/x86_64-windows/winegstreamer.dll" \
     dlls/winegstreamer/x86_64-windows/winegstreamer.dll
+i686-w64-mingw32-strip -o "$STAGE/opt/wine/lib/wine/i386-windows/qasf.dll" dlls/qasf/i386-windows/qasf.dll
+x86_64-w64-mingw32-strip -o "$STAGE/opt/wine/lib/wine/x86_64-windows/qasf.dll" dlls/qasf/x86_64-windows/qasf.dll
 
 TAR="$WORK/rootfs_patches.tar"
 zstd -dcq "$PATCHES" > "$TAR"
