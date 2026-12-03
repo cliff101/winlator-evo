@@ -52,6 +52,8 @@ public abstract class WineUtils {
         "Software\\Classes\\Wow6432Node\\CLSID\\{083863F1-70DE-11D0-BD40-00A0C911CE86}\\Instance\\{6BC1CFFA-8FC1-4261-AC22-CFB4CC38DB50}"
     };
     private static final int MERIT_UNLIKELY = 0x00200000;
+    private static final String SYSTEM_LINK_KEY = "Software\\Microsoft\\Windows NT\\CurrentVersion\\FontLink\\SystemLink";
+    private static final String[] CJK_LINKED_FONTS = {"Tahoma", "Microsoft Sans Serif", "Lucida Sans Unicode"};
 
     public static void createDosdevicesSymlinks(Container container, boolean addDriveCDRom) {
         File rootDir = container.getRootDir();
@@ -168,11 +170,13 @@ public abstract class WineUtils {
                 FileUtils.writeString(corefontsAddedFile, String.valueOf(System.currentTimeMillis()));
             }
 
-            if (CJKFallbackFont.install(new File(rootDir, RootFS.WINEPREFIX+"/drive_c/windows/Fonts"), Resources.getSystem().getConfiguration().getLocales())) {
+            File fontsDir = new File(rootDir, RootFS.WINEPREFIX+"/drive_c/windows/Fonts");
+            if (CJKFallbackFont.install(fontsDir, Resources.getSystem().getConfiguration().getLocales())) {
                 String[] cjkFont = {CJKFallbackFont.FAMILY+" (TrueType)", CJKFallbackFont.FILE_NAME};
                 registryEditor.setStringValues("Software\\Microsoft\\Windows\\CurrentVersion\\Fonts", cjkFont);
                 registryEditor.setStringValues("Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts", cjkFont);
             }
+            if (new File(fontsDir, CJKFallbackFont.FILE_NAME).isFile()) linkCJKFallbackFont(registryEditor);
 
             // the VMR-7 created by the default video renderer draws to the primary surface, hidden behind the windows
             for (String key : VIDEO_RENDERER_DEFAULT_KEYS) setFilterMerit(registryEditor, key, MERIT_UNLIKELY);
@@ -190,6 +194,16 @@ public abstract class WineUtils {
             registryEditor.setStringValue("Software\\Winlator\\WFM\\ContextMenu\\7-Zip", "Extract to Folder", "Z:\\opt\\apps\\7-Zip\\7zG.exe x \"%FILE%\" -r -o\"%DIR%\\%BASENAME%\" -y");
             registryEditor.setStringValue("Software\\Wine\\AddonsURL", null, "https://raw.githubusercontent.com/brunodev85/winlator/main/wine_addons/");
             registryEditor.setStringValue("Software\\Wine\\Drivers", "Graphics", "x11");
+        }
+    }
+
+    // GDI draws characters missing from Wine's UI fonts with the fonts in their SystemLink entries
+    private static void linkCJKFallbackFont(WineRegistryEditor registryEditor) {
+        String link = CJKFallbackFont.FILE_NAME+","+CJKFallbackFont.FAMILY;
+        for (String font : CJK_LINKED_FONTS) {
+            String[] links = registryEditor.getMultiStringValue(SYSTEM_LINK_KEY, font);
+            if (links == null) links = new String[0];
+            if (!ArrayUtils.contains(links, link)) registryEditor.setMultiStringValue(SYSTEM_LINK_KEY, font, ArrayUtils.concat(links, new String[]{link}));
         }
     }
 

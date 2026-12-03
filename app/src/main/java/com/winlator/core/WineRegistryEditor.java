@@ -160,6 +160,19 @@ public class WineRegistryEditor implements Closeable {
         setRawValues(key, escapedItems);
     }
 
+    public String[] getMultiStringValue(String key, String name) {
+        String value = getRawValue(key, name);
+        if (value == null || !value.startsWith("str(7):\"")) return null;
+        String data = value.substring(8, value.length() - 1);
+        return data.isEmpty() ? new String[0] : data.split("\\\\0");
+    }
+
+    public void setMultiStringValue(String key, String name, String[] values) {
+        StringBuilder data = new StringBuilder();
+        for (String value : values) data.append(escape(value)).append("\\0");
+        setRawValue(key, name, "str(7):\""+data+"\"");
+    }
+
     public Integer getDwordValue(String key, String name) {
         return getDwordValue(key, name, null);
     }
