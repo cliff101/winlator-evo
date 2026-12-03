@@ -1105,8 +1105,10 @@ static char* replaceReservedWords(ShaderObject* shader, char* line) {
 
             if (len > 3 && name[0] == 'g' && name[1] == 'l' && name[2] == '_') {
                 for (j = 0; j < ARRAY_SIZE(reservedBuiltinWords); j++) {
-                    if ((reservedBuiltinWords[j].shaderType == GL_NONE || reservedBuiltinWords[j].shaderType == shader->type) && cstartswith(reservedBuiltinWords[j].name, name)) {
-                        if (len < strlen(reservedBuiltinWords[j].name)) i = nameStart + strlen(reservedBuiltinWords[j].name);
+                    int wordLen = strlen(reservedBuiltinWords[j].name);
+                    // whole names only, apart from an index suffix such as gl_MultiTexCoord0 (gl_VertexID is not gl_Vertex)
+                    if ((reservedBuiltinWords[j].shaderType == GL_NONE || reservedBuiltinWords[j].shaderType == shader->type) && cstartswith(reservedBuiltinWords[j].name, name) && (wordLen >= len || isdigit(name[wordLen]))) {
+                        if (len < wordLen) i = nameStart + wordLen;
                         if (reservedBuiltinWords[j].replace) {
                             replace = strdup(reservedBuiltinWords[j].replace);
                         }
