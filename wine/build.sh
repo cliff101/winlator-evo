@@ -3,11 +3,12 @@
 set -e
 
 WINE_REPO=https://github.com/cliff101/wine-10.10-custom.git
-WINE_COMMIT=27dd24f51623ec97fa239bc293e2246f467bbee3
+WINE_COMMIT=eb2054d91eab1a00781ba0d9c62fee716d1b8907
 # same install prefix as the Wine in rootfs.tzst, its paths are compiled into wineserver
 PREFIX=/root/wine-build/wine-install-wow64
-FILES="bin/wineserver lib/wine/i386-windows/winegstreamer.dll lib/wine/x86_64-windows/winegstreamer.dll
-lib/wine/i386-windows/qasf.dll lib/wine/x86_64-windows/qasf.dll lib/wine/x86_64-unix/ntdll.so"
+PE_DLLS="winegstreamer qasf ntdll kernelbase user32 wtsapi32"
+FILES="bin/wineserver lib/wine/x86_64-unix/ntdll.so"
+for m in $PE_DLLS; do FILES="$FILES lib/wine/i386-windows/$m.dll lib/wine/x86_64-windows/$m.dll"; done
 DEPS="gcc make flex bison pkg-config python3 git zstd libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev"
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -40,9 +41,8 @@ if [ ! -f Makefile ]; then
         --without-xshm --without-xxf86vm --without-coreaudio --without-gssapi
 fi
 make -j"$(nproc)" __tooldeps__
-make -j"$(nproc)" server/wineserver dlls/winegstreamer/i386-windows/winegstreamer.dll \
-    dlls/winegstreamer/x86_64-windows/winegstreamer.dll dlls/qasf/i386-windows/qasf.dll dlls/qasf/x86_64-windows/qasf.dll \
-    dlls/ntdll/ntdll.so
+make -j"$(nproc)" server/wineserver dlls/ntdll/ntdll.so \
+    $(for m in $PE_DLLS; do echo dlls/$m/i386-windows/$m.dll dlls/$m/x86_64-windows/$m.dll; done)
 
 STAGE="$WORK/stage"
 rm -rf "$STAGE"
@@ -50,12 +50,10 @@ mkdir -p "$STAGE/opt/wine/bin" "$STAGE/opt/wine/lib/wine/i386-windows" "$STAGE/o
     "$STAGE/opt/wine/lib/wine/x86_64-unix"
 strip -o "$STAGE/opt/wine/bin/wineserver" server/wineserver
 strip -o "$STAGE/opt/wine/lib/wine/x86_64-unix/ntdll.so" dlls/ntdll/ntdll.so
-i686-w64-mingw32-strip -o "$STAGE/opt/wine/lib/wine/i386-windows/winegstreamer.dll" \
-    dlls/winegstreamer/i386-windows/winegstreamer.dll
-x86_64-w64-mingw32-strip -o "$STAGE/opt/wine/lib/wine/x86_64-windows/winegstreamer.dll" \
-    dlls/winegstreamer/x86_64-windows/winegstreamer.dll
-i686-w64-mingw32-strip -o "$STAGE/opt/wine/lib/wine/i386-windows/qasf.dll" dlls/qasf/i386-windows/qasf.dll
-x86_64-w64-mingw32-strip -o "$STAGE/opt/wine/lib/wine/x86_64-windows/qasf.dll" dlls/qasf/x86_64-windows/qasf.dll
+for m in $PE_DLLS; do
+    i686-w64-mingw32-strip -o "$STAGE/opt/wine/lib/wine/i386-windows/$m.dll" dlls/$m/i386-windows/$m.dll
+    x86_64-w64-mingw32-strip -o "$STAGE/opt/wine/lib/wine/x86_64-windows/$m.dll" dlls/$m/x86_64-windows/$m.dll
+done
 
 TAR="$WORK/rootfs_patches.tar"
 zstd -dcq "$PATCHES" > "$TAR"
