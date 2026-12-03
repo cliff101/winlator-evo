@@ -1206,6 +1206,8 @@ static char* replaceDefinedMacros(ShaderCode* shaderCode, char* line) {
 
 static void iterateShaderSource(ShaderObject* shader, char* code, int size) {
     int preprocessorIfCount = 0;
+    int branchScopes[32][2];
+    int branchDepth = 0;
     FOREACH_LINE(code, size,
         char* newLine = strdup(ltrim(line));
 
@@ -1223,6 +1225,11 @@ static void iterateShaderSource(ShaderObject* shader, char* code, int size) {
                  startsWithPreprocessor("ifdef ", newLine) ||
                  startsWithPreprocessor("ifndef ", newLine)) {
             preprocessorIfCount++;
+            if (branchDepth < ARRAY_SIZE(branchScopes)) {
+                branchScopes[branchDepth][0] = shader->code.scopeCount;
+                branchScopes[branchDepth][1] = -1;
+            }
+            branchDepth++;
         }
         else if (startsWithPreprocessor("endif ", newLine)) {
             preprocessorIfCount--;
@@ -1233,6 +1240,18 @@ static void iterateShaderSource(ShaderObject* shader, char* code, int size) {
         else skipLine = startsWithPreprocessor("pragma ", newLine) ||
                         startsWithPreprocessor("line ", newLine) ||
                         cstartswith("//", newLine);
+
+        // a brace opened in each branch of an #if/#else is a single scope
+        bool branchEnd = startsWithPreprocessor("endif", newLine);
+        if (branchDepth > 0 && branchDepth <= ARRAY_SIZE(branchScopes)) {
+            int* scopes = branchScopes[branchDepth-1];
+            if (startsWithPreprocessor("el", newLine)) {
+                if (scopes[1] == -1) scopes[1] = shader->code.scopeCount;
+                shader->code.scopeCount = scopes[0];
+            }
+            else if (branchEnd && scopes[1] != -1) shader->code.scopeCount = scopes[1];
+        }
+        if (branchEnd && branchDepth > 0) branchDepth--;
 
         if (preprocessorIfCount == 0) extractDefinedMacro(&shader->code, newLine);
 
