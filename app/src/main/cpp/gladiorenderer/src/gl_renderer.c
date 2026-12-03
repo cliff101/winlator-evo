@@ -1061,6 +1061,7 @@ int GLRenderer_getParamsv(GLRenderer* renderer, GLenum pname, GLenum type, void*
                 case GL_DEPTH_RANGE:
                 case GL_ALIASED_POINT_SIZE_RANGE:
                 case GL_ALIASED_LINE_WIDTH_RANGE:
+                case GL_MAX_VIEWPORT_DIMS:
                     paramSize = 2 * sizeof(GLfloat);
                     break;
                 case GL_SCISSOR_BOX:
