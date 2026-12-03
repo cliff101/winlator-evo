@@ -178,7 +178,11 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
         if (resized) {
             xServerView.queueEvent(this::updateScene);
         }
-        else xServerView.queueEvent(() -> updateWindowPosition(window));
+        else xServerView.queueEvent(() -> {
+            try (XLock lock = xServer.lock(XServer.Lockable.WINDOW_MANAGER)) {
+                updateWindowPosition(window);
+            }
+        });
         xServerView.requestRender();
     }
 
@@ -346,6 +350,7 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
                 break;
             }
         }
+        for (Window child : window.getChildren()) updateWindowPosition(child);
     }
 
     public void setCursorVisible(boolean cursorVisible) {
