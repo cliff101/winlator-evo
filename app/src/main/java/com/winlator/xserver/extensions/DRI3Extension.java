@@ -39,6 +39,7 @@ public class DRI3Extension extends Extension {
         private static final byte OPEN = 1;
         private static final byte PIXMAP_FROM_BUFFER = 2;
         private static final byte BUFFER_FROM_PIXMAP = 3;
+        private static final byte FENCE_FROM_FD = 4;
         private static final byte PIXMAP_FROM_BUFFERS = 7;
     }
 
@@ -135,6 +136,22 @@ public class DRI3Extension extends Extension {
         }
     }
 
+    private void fenceFromFd(XClient client, XInputStream inputStream, XOutputStream outputStream) throws IOException, XRequestError {
+        inputStream.skip(4);
+        int fenceId = inputStream.readInt();
+        boolean initiallyTriggered = inputStream.readByte() == 1;
+        inputStream.skip(3);
+        int fd = inputStream.getAncillaryFd();
+
+        try {
+            SyncExtension syncExtension = (SyncExtension)xServer.getExtensionByName("SYNC");
+            syncExtension.createShmFence(fenceId, fd, initiallyTriggered);
+        }
+        finally {
+            XConnectorEpoll.closeFd(fd);
+        }
+    }
+
     private void pixmapFromBuffers(XClient client, XInputStream inputStream, XOutputStream outputStream) throws IOException, XRequestError {
         int pixmapId = inputStream.readInt();
         int windowId = inputStream.readInt();
@@ -196,6 +213,9 @@ public class DRI3Extension extends Extension {
                 try (XLock lock = xServer.lock(XServer.Lockable.WINDOW_MANAGER, XServer.Lockable.DRAWABLE_MANAGER)) {
                     bufferFromPixmap(client, inputStream, outputStream);
                 }
+                break;
+            case ClientOpcodes.FENCE_FROM_FD:
+                fenceFromFd(client, inputStream, outputStream);
                 break;
             case ClientOpcodes.PIXMAP_FROM_BUFFERS:
                 try (XLock lock = xServer.lock(XServer.Lockable.WINDOW_MANAGER, XServer.Lockable.PIXMAP_MANAGER, XServer.Lockable.DRAWABLE_MANAGER)) {

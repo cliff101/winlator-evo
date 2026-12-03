@@ -1,11 +1,13 @@
 package com.winlator.xserver.extensions;
 
 import android.util.SparseBooleanArray;
+import android.util.SparseLongArray;
 
 import com.winlator.xconnector.XInputStream;
 import com.winlator.xconnector.XOutputStream;
 import com.winlator.xserver.XClient;
 import com.winlator.xserver.XServer;
+import com.winlator.xserver.errors.BadAlloc;
 import com.winlator.xserver.errors.BadFence;
 import com.winlator.xserver.errors.BadIdChoice;
 import com.winlator.xserver.errors.BadImplementation;
@@ -17,6 +19,11 @@ import java.util.concurrent.TimeUnit;
 
 public class SyncExtension extends Extension {
     private final SparseBooleanArray fences = new SparseBooleanArray();
+    private final SparseLongArray shmFences = new SparseLongArray();
+
+    static {
+        System.loadLibrary("winlator");
+    }
 
     private static abstract class ClientOpcodes {
         private static final byte CREATE_FENCE = 14;
@@ -42,15 +49,39 @@ public class SyncExtension extends Extension {
 
     public void setTriggered(int id) {
         synchronized (fences) {
-            if (fences.indexOfKey(id) >= 0) fences.put(id, true);
+            if (fences.indexOfKey(id) >= 0) trigger(id);
         }
+    }
+
+    public void createShmFence(int id, int fd, boolean initiallyTriggered) throws XRequestError {
+        synchronized (fences) {
+            if (fences.indexOfKey(id) >= 0) throw new BadIdChoice(id);
+
+            long shmFence = mapShmFence(fd);
+            if (shmFence == 0) throw new BadAlloc();
+
+            fences.put(id, false);
+            shmFences.put(id, shmFence);
+            if (initiallyTriggered) trigger(id);
+        }
+    }
+
+    private void trigger(int id) {
+        fences.put(id, true);
+        long shmFence = shmFences.get(id);
+        if (shmFence != 0) triggerShmFence(shmFence);
+    }
+
+    private boolean isTriggered(int id) {
+        long shmFence = shmFences.get(id);
+        return shmFence != 0 ? isShmFenceTriggered(shmFence) : fences.get(id);
     }
 
     private boolean isAnyTriggered(int[] ids) throws XRequestError {
         synchronized (fences) {
             for (int id : ids) {
                 if (fences.indexOfKey(id) < 0) throw new BadFence(id);
-                if (fences.get(id)) return true;
+                if (isTriggered(id)) return true;
             }
             return false;
         }
@@ -74,7 +105,7 @@ public class SyncExtension extends Extension {
         synchronized (fences) {
             int id = inputStream.readInt();
             if (fences.indexOfKey(id) < 0) throw new BadFence(id);
-            fences.put(id, true);
+            trigger(id);
         }
     }
 
@@ -83,10 +114,11 @@ public class SyncExtension extends Extension {
             int id = inputStream.readInt();
             if (fences.indexOfKey(id) < 0) throw new BadFence(id);
 
-            boolean triggered = fences.get(id);
-            if (!triggered) throw new BadMatch();
+            if (!isTriggered(id)) throw new BadMatch();
 
             fences.put(id, false);
+            long shmFence = shmFences.get(id);
+            if (shmFence != 0) resetShmFence(shmFence);
         }
     }
 
@@ -95,6 +127,12 @@ public class SyncExtension extends Extension {
             int id = inputStream.readInt();
             if (fences.indexOfKey(id) < 0) throw new BadFence(id);
             fences.delete(id);
+
+            long shmFence = shmFences.get(id);
+            if (shmFence != 0) {
+                unmapShmFence(shmFence);
+                shmFences.delete(id);
+            }
         }
     }
 
@@ -145,4 +183,14 @@ public class SyncExtension extends Extension {
                 throw new BadImplementation();
         }
     }
+
+    private static native long mapShmFence(int fd);
+
+    private static native void unmapShmFence(long shmFence);
+
+    private static native void triggerShmFence(long shmFence);
+
+    private static native void resetShmFence(long shmFence);
+
+    private static native boolean isShmFenceTriggered(long shmFence);
 }
