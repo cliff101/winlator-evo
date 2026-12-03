@@ -13,6 +13,7 @@ import java.io.OutputStream;
 import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.Map;
@@ -23,7 +24,12 @@ import javax.xml.parsers.DocumentBuilderFactory;
 public abstract class CJKFallbackFont {
     // Unity games fall back to fonts with this name in C:\Windows\Fonts for CJK text
     public static final String FAMILY = "Microsoft YaHei";
-    public static final String FILE_NAME = "msyh.ttf";
+    // Wine's default SystemLink entries give its UI fonts this face of msyh.ttc for the characters they lack
+    private static final String UI_FAMILY = "Microsoft YaHei UI";
+    private static final String[] FAMILIES = {FAMILY, UI_FAMILY};
+    public static final String FILE_NAME = "msyh.ttc";
+    private static final String LEGACY_FILE_NAME = "msyh.ttf";
+    public static final String REGISTRY_NAME = FAMILY+" & "+UI_FAMILY+" (TrueType)";
     private static final String SYSTEM_FONTS_DIR = "/system/fonts";
     private static final String[] FONT_CONFIG_FILES = {"/system/etc/font_fallback.xml", "/system/etc/fonts.xml"};
     private static final int TAG_TTCF = 0x74746366;
@@ -45,8 +51,11 @@ public abstract class CJKFallbackFont {
 
         File tempFile = new File(fontsDir, FILE_NAME+".tmp");
         try {
-            extractFace(new File(SYSTEM_FONTS_DIR, systemFont[0]), Integer.parseInt(systemFont[1]), FAMILY, tempFile);
-            if (tempFile.renameTo(dstFile)) return true;
+            createCollection(new File(SYSTEM_FONTS_DIR, systemFont[0]), Integer.parseInt(systemFont[1]), tempFile);
+            if (tempFile.renameTo(dstFile)) {
+                new File(fontsDir, LEGACY_FILE_NAME).delete();
+                return true;
+            }
         }
         catch (IOException | RuntimeException e) {}
         tempFile.delete();
@@ -97,7 +106,7 @@ public abstract class CJKFallbackFont {
         return variableFont;
     }
 
-    private static void extractFace(File srcFile, int index, String family, File dstFile) throws IOException {
+    private static void createCollection(File srcFile, int index, File dstFile) throws IOException {
         TreeMap<Integer, byte[]> tables = new TreeMap<>();
         int sfntVersion;
         try (RandomAccessFile file = new RandomAccessFile(srcFile, "r")) {
@@ -131,31 +140,46 @@ public abstract class CJKFallbackFont {
         byte[] nameTable = tables.get(TAG_NAME);
         byte[] headTable = tables.get(TAG_HEAD);
         if (nameTable == null || headTable == null) throw new IOException("Not a font: "+srcFile);
-        tables.put(TAG_NAME, renameFamily(nameTable, family));
         ByteBuffer.wrap(headTable).putInt(8, 0);
 
         int numTables = tables.size();
         int entrySelector = 31 - Integer.numberOfLeadingZeros(numTables);
         int searchRange = 16 << entrySelector;
-        ByteBuffer header = ByteBuffer.allocate(12 + 16 * numTables);
-        header.putInt(sfntVersion).putShort((short)numTables).putShort((short)searchRange).putShort((short)entrySelector).putShort((short)(numTables * 16 - searchRange));
+        int directorySize = 12 + 16 * numTables;
+        ByteBuffer header = ByteBuffer.allocate(12 + 4 * FAMILIES.length);
+        header.putInt(TAG_TTCF).putInt(0x00010000).putInt(FAMILIES.length);
 
-        int offset = header.capacity();
-        int checksum = 0;
+        ArrayList<byte[]> data = new ArrayList<>();
+        TreeMap<Integer, int[]> sharedTables = new TreeMap<>();
+        int offset = header.capacity() + directorySize * FAMILIES.length;
         for (Map.Entry<Integer, byte[]> table : tables.entrySet()) {
-            int tableChecksum = checksum(table.getValue());
-            header.putInt(table.getKey()).putInt(tableChecksum).putInt(offset).putInt(table.getValue().length);
+            if (table.getKey() == TAG_NAME) continue;
+            sharedTables.put(table.getKey(), new int[]{checksum(table.getValue()), offset});
+            data.add(table.getValue());
             offset += (table.getValue().length + 3) & ~3;
-            checksum += tableChecksum;
         }
-        checksum += checksum(header.array());
-        ByteBuffer.wrap(headTable).putInt(8, 0xb1b0afba - checksum);
+
+        ByteBuffer directories = ByteBuffer.allocate(directorySize * FAMILIES.length);
+        for (int i = 0; i < FAMILIES.length; i++) {
+            header.putInt(header.capacity() + directorySize * i);
+            byte[] faceNameTable = renameFamily(nameTable, FAMILIES[i]);
+            sharedTables.put(TAG_NAME, new int[]{checksum(faceNameTable), offset});
+            data.add(faceNameTable);
+            offset += (faceNameTable.length + 3) & ~3;
+
+            directories.putInt(sfntVersion).putShort((short)numTables).putShort((short)searchRange).putShort((short)entrySelector).putShort((short)(numTables * 16 - searchRange));
+            for (Map.Entry<Integer, int[]> table : sharedTables.entrySet()) {
+                int length = table.getKey() == TAG_NAME ? faceNameTable.length : tables.get(table.getKey()).length;
+                directories.putInt(table.getKey()).putInt(table.getValue()[0]).putInt(table.getValue()[1]).putInt(length);
+            }
+        }
 
         try (OutputStream outStream = new FileOutputStream(dstFile)) {
             outStream.write(header.array());
-            for (byte[] data : tables.values()) {
-                outStream.write(data);
-                outStream.write(new byte[(4 - (data.length & 3)) & 3]);
+            outStream.write(directories.array());
+            for (byte[] table : data) {
+                outStream.write(table);
+                outStream.write(new byte[(4 - (table.length & 3)) & 3]);
             }
         }
     }

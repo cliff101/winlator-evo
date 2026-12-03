@@ -169,9 +169,11 @@ public abstract class WineUtils {
             }
 
             if (CJKFallbackFont.install(new File(rootDir, RootFS.WINEPREFIX+"/drive_c/windows/Fonts"), Resources.getSystem().getConfiguration().getLocales())) {
-                String[] cjkFont = {CJKFallbackFont.FAMILY+" (TrueType)", CJKFallbackFont.FILE_NAME};
-                registryEditor.setStringValues("Software\\Microsoft\\Windows\\CurrentVersion\\Fonts", cjkFont);
-                registryEditor.setStringValues("Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts", cjkFont);
+                String[] cjkFont = {CJKFallbackFont.REGISTRY_NAME, CJKFallbackFont.FILE_NAME};
+                for (String key : new String[]{"Software\\Microsoft\\Windows\\CurrentVersion\\Fonts", "Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts"}) {
+                    registryEditor.removeValue(key, CJKFallbackFont.FAMILY+" (TrueType)");
+                    registryEditor.setStringValues(key, cjkFont);
+                }
             }
 
             // the VMR-7 created by the default video renderer draws to the primary surface, hidden behind the windows
