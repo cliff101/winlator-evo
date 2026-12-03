@@ -96,6 +96,7 @@ void gd_handle_glBindBufferBase(GLContext* context) {
     GLuint index = ArrayBuffer_getInt(&context->inputBuffer);
     GLuint buffer = ArrayBuffer_getInt(&context->inputBuffer);
 
+    if (target == GL_UNIFORM_BUFFER) GLBuffer_bind(target, buffer);
     glBindBufferBase(target, index, buffer);
 }
 
@@ -106,6 +107,7 @@ void gd_handle_glBindBufferRange(GLContext* context) {
     GLintptr offset = ArrayBuffer_getInt(&context->inputBuffer);
     GLsizeiptr size = ArrayBuffer_getInt(&context->inputBuffer);
 
+    if (target == GL_UNIFORM_BUFFER) GLBuffer_bind(target, buffer);
     glBindBufferRange(target, index, buffer, offset, size);
 }
 
