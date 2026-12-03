@@ -19,6 +19,7 @@
 typedef struct GLVertexAttrib {
 #ifdef GL_SERVER
     bool normalized;
+    bool integer;
     int type;
     GLuint boundArrayBuffer;
     int size;
