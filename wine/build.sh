@@ -3,11 +3,11 @@
 set -e
 
 WINE_REPO=https://github.com/cliff101/wine-10.10-custom.git
-WINE_COMMIT=924092470641705438dbb135f3c229ea60391bb5
+WINE_COMMIT=27dd24f51623ec97fa239bc293e2246f467bbee3
 # same install prefix as the Wine in rootfs.tzst, its paths are compiled into wineserver
 PREFIX=/root/wine-build/wine-install-wow64
 FILES="bin/wineserver lib/wine/i386-windows/winegstreamer.dll lib/wine/x86_64-windows/winegstreamer.dll
-lib/wine/i386-windows/qasf.dll lib/wine/x86_64-windows/qasf.dll"
+lib/wine/i386-windows/qasf.dll lib/wine/x86_64-windows/qasf.dll lib/wine/x86_64-unix/ntdll.so"
 DEPS="gcc make flex bison pkg-config python3 git zstd libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev"
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -41,12 +41,15 @@ if [ ! -f Makefile ]; then
 fi
 make -j"$(nproc)" __tooldeps__
 make -j"$(nproc)" server/wineserver dlls/winegstreamer/i386-windows/winegstreamer.dll \
-    dlls/winegstreamer/x86_64-windows/winegstreamer.dll dlls/qasf/i386-windows/qasf.dll dlls/qasf/x86_64-windows/qasf.dll
+    dlls/winegstreamer/x86_64-windows/winegstreamer.dll dlls/qasf/i386-windows/qasf.dll dlls/qasf/x86_64-windows/qasf.dll \
+    dlls/ntdll/ntdll.so
 
 STAGE="$WORK/stage"
 rm -rf "$STAGE"
-mkdir -p "$STAGE/opt/wine/bin" "$STAGE/opt/wine/lib/wine/i386-windows" "$STAGE/opt/wine/lib/wine/x86_64-windows"
+mkdir -p "$STAGE/opt/wine/bin" "$STAGE/opt/wine/lib/wine/i386-windows" "$STAGE/opt/wine/lib/wine/x86_64-windows" \
+    "$STAGE/opt/wine/lib/wine/x86_64-unix"
 strip -o "$STAGE/opt/wine/bin/wineserver" server/wineserver
+strip -o "$STAGE/opt/wine/lib/wine/x86_64-unix/ntdll.so" dlls/ntdll/ntdll.so
 i686-w64-mingw32-strip -o "$STAGE/opt/wine/lib/wine/i386-windows/winegstreamer.dll" \
     dlls/winegstreamer/i386-windows/winegstreamer.dll
 x86_64-w64-mingw32-strip -o "$STAGE/opt/wine/lib/wine/x86_64-windows/winegstreamer.dll" \
@@ -60,7 +63,9 @@ for f in $FILES; do
     tar --delete -f "$TAR" "./opt/wine/$f" 2>/dev/null || true
 done
 ENTRIES=""
-tar -tf "$TAR" | grep -qx "./opt/wine/bin/" || ENTRIES="./opt/wine/bin/"
+for d in bin lib/wine/x86_64-unix; do
+    tar -tf "$TAR" | grep -qx "./opt/wine/$d/" || ENTRIES="$ENTRIES ./opt/wine/$d/"
+done
 for f in $FILES; do ENTRIES="$ENTRIES ./opt/wine/$f"; done
 (cd "$STAGE" && tar --owner=0 --group=0 --mtime=@0 --no-recursion -rf "$TAR" $ENTRIES)
 zstd -19 -qf "$TAR" -o "$PATCHES"
