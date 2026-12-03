@@ -348,16 +348,29 @@ void gd_handle_glClearBufferfi(GLContext* context) {
     glClearBufferfi(buffer, drawbuffer, depth, stencil);
 }
 
+static void* readClearBufferValue(GLContext* context, GLenum buffer) {
+    return ArrayBuffer_getBytes(&context->inputBuffer, (buffer == GL_COLOR ? 4 : 1) * sizeof(GLint));
+}
+
 void gd_handle_glClearBufferfv(GLContext* context) {
-    println(MSG_DEBUG_UNIMPLEMENTED_FUNC, "glClearBufferfv");
+    GLenum buffer = ArrayBuffer_getInt(&context->inputBuffer);
+    GLint drawbuffer = ArrayBuffer_getInt(&context->inputBuffer);
+
+    glClearBufferfv(buffer, drawbuffer, readClearBufferValue(context, buffer));
 }
 
 void gd_handle_glClearBufferiv(GLContext* context) {
-    println(MSG_DEBUG_UNIMPLEMENTED_FUNC, "glClearBufferiv");
+    GLenum buffer = ArrayBuffer_getInt(&context->inputBuffer);
+    GLint drawbuffer = ArrayBuffer_getInt(&context->inputBuffer);
+
+    glClearBufferiv(buffer, drawbuffer, readClearBufferValue(context, buffer));
 }
 
 void gd_handle_glClearBufferuiv(GLContext* context) {
-    println(MSG_DEBUG_UNIMPLEMENTED_FUNC, "glClearBufferuiv");
+    GLenum buffer = ArrayBuffer_getInt(&context->inputBuffer);
+    GLint drawbuffer = ArrayBuffer_getInt(&context->inputBuffer);
+
+    glClearBufferuiv(buffer, drawbuffer, readClearBufferValue(context, buffer));
 }
 
 void gd_handle_glClearColor(GLContext* context) {
@@ -1387,7 +1400,12 @@ void gd_handle_glGetInteger64i_v(GLContext* context) {
 }
 
 void gd_handle_glGetInteger64v(GLContext* context) {
-    println(MSG_DEBUG_UNIMPLEMENTED_FUNC, "glGetInteger64v");
+    GLenum pname = ArrayBuffer_getInt(&context->inputBuffer);
+
+    int count = GLRenderer_getParamsv(currentRenderer, pname, GL_INT, NULL) / sizeof(GLint);
+    GLint64 params[count];
+    glGetInteger64v(pname, params);
+    gl_send(context->clientRing, REQUEST_CODE_GL_GET_INTEGER64V, params, count * sizeof(GLint64));
 }
 
 void gd_handle_glGetIntegeri_v(GLContext* context) {
@@ -1617,7 +1635,12 @@ void gd_handle_glGetString(GLContext* context) {
 }
 
 void gd_handle_glGetSynciv(GLContext* context) {
-    println(MSG_DEBUG_UNIMPLEMENTED_FUNC, "glGetSynciv");
+    GLsync sync = (GLsync)ArrayBuffer_getLong(&context->inputBuffer);
+    GLenum pname = ArrayBuffer_getInt(&context->inputBuffer);
+
+    GLint value = 0;
+    glGetSynciv(sync, pname, 1, NULL, &value);
+    gl_send(context->clientRing, REQUEST_CODE_GL_GET_SYNCIV, &value, sizeof(GLint));
 }
 
 void gd_handle_glGetTexEnvfv(GLContext* context) {
