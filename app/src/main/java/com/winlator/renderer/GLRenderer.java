@@ -63,11 +63,13 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
     protected short surfaceWidth;
     protected short surfaceHeight;
     public final EffectComposer effectComposer = new EffectComposer(this);
+    public final ScreenCapture screenCapture;
 
     public GLRenderer(XServerView xServerView, XServer xServer) {
         this.xServerView = xServerView;
         this.xServer = xServer;
         rootCursorDrawable = createRootCursorDrawable();
+        screenCapture = new ScreenCapture(this, xServer.screenInfo.width, xServer.screenInfo.height);
 
         quadVertices.put(new float[]{
             0.0f, 0.0f,
@@ -117,6 +119,8 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
             effectComposer.render();
         }
         else drawFrame();
+
+        screenCapture.onDrawFrame();
     }
 
     protected void drawFrame() {
@@ -146,6 +150,16 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
 
         XForm.makeTransform(tmpXForm2, -pointerX, -pointerY, magnifierZoom, magnifierZoom, 0);
 
+        renderWindows();
+        if (cursorVisible) renderCursor();
+    }
+
+    void drawScene(short width, short height) {
+        GLES20.glViewport(0, 0, width, height);
+        viewportNeedsUpdate = true;
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
+
+        XForm.identity(tmpXForm2);
         renderWindows();
         if (cursorVisible) renderCursor();
     }

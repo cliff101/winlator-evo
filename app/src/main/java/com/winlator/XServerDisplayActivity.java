@@ -84,6 +84,7 @@ import com.winlator.xenvironment.components.ALSAServerComponent;
 import com.winlator.xenvironment.components.GuestProgramLauncherComponent;
 import com.winlator.xenvironment.components.NetworkInfoUpdateComponent;
 import com.winlator.xenvironment.components.PulseAudioComponent;
+import com.winlator.xenvironment.components.ScreenCaptureComponent;
 import com.winlator.xenvironment.components.SysVSharedMemoryComponent;
 import com.winlator.xenvironment.components.VirGLRendererComponent;
 import com.winlator.xenvironment.components.VortekRendererComponent;
@@ -559,6 +560,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         if (graphicsDriver[1].equals(GraphicsDrivers.VIRGL)) {
             environment.addComponent(new VirGLRendererComponent(xServer, UnixSocketConfig.create(rootPath, UnixSocketConfig.VIRGL_SERVER_PATH)));
         }
+
+        ScreenCaptureComponent screenCaptureComponent = new ScreenCaptureComponent(xServerView.getRenderer().screenCapture);
+        String screenCaptureAddress = screenCaptureComponent.getAddress();
+        if (screenCaptureAddress != null) envVars.put("WINLATOR_SCREEN_CAPTURE", screenCaptureAddress);
+        environment.addComponent(screenCaptureComponent);
 
         guestProgramLauncherComponent.setEnvVars(envVars);
         guestProgramLauncherComponent.setTerminationCallback((status) -> exit());
