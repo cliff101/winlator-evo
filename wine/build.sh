@@ -3,12 +3,14 @@
 set -e
 
 WINE_REPO=https://github.com/cliff101/wine-10.10-custom.git
-WINE_COMMIT=eb2054d91eab1a00781ba0d9c62fee716d1b8907
+WINE_COMMIT=346d116dd1c489e9c567bfbdc4d9f15cd275b4eb
 # same install prefix as the Wine in rootfs.tzst, its paths are compiled into wineserver
 PREFIX=/root/wine-build/wine-install-wow64
 PE_DLLS="winegstreamer qasf ntdll kernelbase user32 wtsapi32"
+PE_PROGRAMS="explorer"
 FILES="bin/wineserver lib/wine/x86_64-unix/ntdll.so"
 for m in $PE_DLLS; do FILES="$FILES lib/wine/i386-windows/$m.dll lib/wine/x86_64-windows/$m.dll"; done
+for m in $PE_PROGRAMS; do FILES="$FILES lib/wine/i386-windows/$m.exe lib/wine/x86_64-windows/$m.exe"; done
 DEPS="gcc make flex bison pkg-config python3 git zstd libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev"
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -42,7 +44,8 @@ if [ ! -f Makefile ]; then
 fi
 make -j"$(nproc)" __tooldeps__
 make -j"$(nproc)" server/wineserver dlls/ntdll/ntdll.so \
-    $(for m in $PE_DLLS; do echo dlls/$m/i386-windows/$m.dll dlls/$m/x86_64-windows/$m.dll; done)
+    $(for m in $PE_DLLS; do echo dlls/$m/i386-windows/$m.dll dlls/$m/x86_64-windows/$m.dll; done) \
+    $(for m in $PE_PROGRAMS; do echo programs/$m/i386-windows/$m.exe programs/$m/x86_64-windows/$m.exe; done)
 
 STAGE="$WORK/stage"
 rm -rf "$STAGE"
@@ -53,6 +56,10 @@ strip -o "$STAGE/opt/wine/lib/wine/x86_64-unix/ntdll.so" dlls/ntdll/ntdll.so
 for m in $PE_DLLS; do
     i686-w64-mingw32-strip -o "$STAGE/opt/wine/lib/wine/i386-windows/$m.dll" dlls/$m/i386-windows/$m.dll
     x86_64-w64-mingw32-strip -o "$STAGE/opt/wine/lib/wine/x86_64-windows/$m.dll" dlls/$m/x86_64-windows/$m.dll
+done
+for m in $PE_PROGRAMS; do
+    i686-w64-mingw32-strip -o "$STAGE/opt/wine/lib/wine/i386-windows/$m.exe" programs/$m/i386-windows/$m.exe
+    x86_64-w64-mingw32-strip -o "$STAGE/opt/wine/lib/wine/x86_64-windows/$m.exe" programs/$m/x86_64-windows/$m.exe
 done
 
 TAR="$WORK/rootfs_patches.tar"
