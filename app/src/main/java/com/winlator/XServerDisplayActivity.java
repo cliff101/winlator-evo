@@ -82,6 +82,7 @@ import com.winlator.xenvironment.RootFS;
 import com.winlator.xenvironment.XEnvironment;
 import com.winlator.xenvironment.components.ALSAServerComponent;
 import com.winlator.xenvironment.components.GuestProgramLauncherComponent;
+import com.winlator.xenvironment.components.MediaCodecComponent;
 import com.winlator.xenvironment.components.NetworkInfoUpdateComponent;
 import com.winlator.xenvironment.components.PulseAudioComponent;
 import com.winlator.xenvironment.components.ScreenCaptureComponent;
@@ -560,6 +561,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         if (graphicsDriver[1].equals(GraphicsDrivers.VIRGL)) {
             environment.addComponent(new VirGLRendererComponent(xServer, UnixSocketConfig.create(rootPath, UnixSocketConfig.VIRGL_SERVER_PATH)));
         }
+
+        envVars.put("ANDROID_MEDIACODEC_SERVER", rootPath+UnixSocketConfig.MEDIACODEC_SERVER_PATH);
+        environment.addComponent(new MediaCodecComponent(UnixSocketConfig.create(rootPath, UnixSocketConfig.MEDIACODEC_SERVER_PATH)));
 
         ScreenCaptureComponent screenCaptureComponent = new ScreenCaptureComponent(xServerView.getRenderer().screenCapture);
         String screenCaptureAddress = screenCaptureComponent.getAddress();

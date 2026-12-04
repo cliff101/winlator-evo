@@ -11,6 +11,7 @@ public class UnixSocketConfig {
     public static final String XSERVER_PATH = "/tmp/.X11-unix/X0";
     public static final String VIRGL_SERVER_PATH = "/tmp/.virgl/V0";
     public static final String VORTEK_SERVER_PATH = "/tmp/.vortek/V0";
+    public static final String MEDIACODEC_SERVER_PATH = "/tmp/.mediacodec/MC0";
     public final String path;
 
     private UnixSocketConfig(String path) {
