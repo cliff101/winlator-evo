@@ -24,7 +24,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     private static final short MAX_TWO_FINGERS_SCROLL_DISTANCE = 350;
     public static final byte MAX_TAP_TRAVEL_DISTANCE = 10;
     public static final short MAX_TAP_MILLISECONDS = 200;
-    public static final short TAP_DRAG_WINDOW_MILLISECONDS = 300;
+    public static final short TAP_DRAG_WINDOW_MILLISECONDS = 150;
     public static final float CURSOR_ACCELERATION = 1.5f;
     public static final byte CURSOR_ACCELERATION_THRESHOLD = 6;
     private final Finger[] fingers = new Finger[MAX_FINGERS];
