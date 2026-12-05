@@ -6,6 +6,7 @@ import com.winlator.xconnector.XInputStream;
 import com.winlator.xconnector.XOutputStream;
 import com.winlator.xconnector.XStreamLock;
 import com.winlator.xserver.XClient;
+import com.winlator.xserver.errors.BadName;
 import com.winlator.xserver.errors.XRequestError;
 
 import java.io.IOException;
@@ -16,7 +17,7 @@ public abstract class FontRequests {
         int length = inputStream.readShort();
         inputStream.skip(2);
         String name = inputStream.readString8(length);
-        if (!name.equals("cursor")) throw new UnsupportedOperationException("OpenFont supports only name: cursor.");
+        if (!name.equals("cursor")) throw new BadName();
     }
 
     public static void listFonts(XClient client, XInputStream inputStream, XOutputStream outputStream) throws IOException, XRequestError {

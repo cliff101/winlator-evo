@@ -11,6 +11,7 @@ import com.winlator.xserver.Window;
 import com.winlator.xserver.XClient;
 import com.winlator.xserver.errors.BadDrawable;
 import com.winlator.xserver.errors.BadGraphicsContext;
+import com.winlator.xserver.errors.BadImplementation;
 import com.winlator.xserver.errors.BadMatch;
 import com.winlator.xserver.errors.BadWindow;
 import com.winlator.xserver.errors.XRequestError;
@@ -44,12 +45,12 @@ public abstract class DrawRequests {
         if (graphicsContext == null) throw new BadGraphicsContext(gcId);
 
         if (!(graphicsContext.getFunction() == GraphicsContext.Function.COPY || format == Format.Z_PIXMAP)) {
-            throw new UnsupportedOperationException("GC Function other than COPY is not supported.");
+            throw new BadImplementation();
         }
 
         switch (format) {
             case BITMAP:
-                if (leftPad != 0) throw new UnsupportedOperationException("PutImage.leftPad cannot be != 0.");
+                if (leftPad != 0) throw new BadImplementation();
                 if (depth == 1) {
                     drawable.drawImage((short)0, (short)0, dstX, dstY, width, height, (byte)1, data, width, height);
                 }
@@ -76,7 +77,7 @@ public abstract class DrawRequests {
         short height = inputStream.readShort();
         inputStream.skip(4);
 
-        if (format != Format.Z_PIXMAP) throw new UnsupportedOperationException("Only Z_PIXMAP is supported.");
+        if (format != Format.Z_PIXMAP) throw new BadImplementation();
 
         Drawable drawable =  client.xServer.drawableManager.getDrawable(drawableId);
         if (drawable == null) throw new BadDrawable(drawableId);

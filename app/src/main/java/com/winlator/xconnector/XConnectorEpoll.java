@@ -83,7 +83,7 @@ public class XConnectorEpoll {
             }
             else requestHandler.handleRequest(client);
         }
-        catch (IOException e) {
+        catch (IOException | RuntimeException e) {
             killConnection(client);
         }
     }

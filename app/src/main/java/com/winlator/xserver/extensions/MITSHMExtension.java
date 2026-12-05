@@ -101,7 +101,7 @@ public class MITSHMExtension extends Extension {
         if (data == null) throw new BadSHMSegment(shmseg);
 
         if (graphicsContext.getFunction() != GraphicsContext.Function.COPY) {
-            throw new UnsupportedOperationException("GC Function other than COPY is not supported.");
+            throw new BadImplementation();
         }
 
         if (drawable.isUseSharedData()) {
