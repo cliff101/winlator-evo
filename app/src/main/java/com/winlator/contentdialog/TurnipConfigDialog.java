@@ -67,10 +67,10 @@ public class TurnipConfigDialog extends ContentDialog {
 
         String tuDebug = envVars.get("TU_DEBUG");
         if (isForceSYSMEM(context) && !tuDebug.contains("sysmem")) {
-            envVars.put("TU_DEBUG", (!tuDebug.isEmpty() ? tuDebug+"," : "")+"sysmem");
+            tuDebug = (!tuDebug.isEmpty() ? tuDebug+"," : "")+"sysmem";
         }
         else if (isForceGMEM(context) && !tuDebug.contains("gmem")) {
-            envVars.put("TU_DEBUG", (!tuDebug.isEmpty() ? tuDebug+"," : "")+"gmem");
+            tuDebug = (!tuDebug.isEmpty() ? tuDebug+"," : "")+"gmem";
         }
         envVars.put("TU_DEBUG", (!tuDebug.isEmpty() ? tuDebug+"," : "")+"deck_emu");
     }

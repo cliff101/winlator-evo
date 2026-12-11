@@ -583,9 +583,16 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             String guestExecutable = linux ? "wine C:\\windows\\winhandler.exe explorer.exe /desktop" : "wine explorer /desktop="+desktopName+","+xServer.screenInfo+" "+getWineStartCommand();
             guestProgramLauncherComponent.setGuestExecutable(guestExecutable);
 
+            String tuDebug = envVars.get("TU_DEBUG");
             envVars.putAll(container.getEnvVars());
             if (shortcut != null) envVars.putAll(shortcut.getExtra("envVars"));
             if (!envVars.has("WINEESYNC")) envVars.put("WINEESYNC", "1");
+
+            // keep the flags added by the Turnip settings when the container sets its own TU_DEBUG
+            for (String flag : tuDebug.split(",")) {
+                String value = envVars.get("TU_DEBUG");
+                if (!flag.isEmpty() && !Arrays.asList(value.split(",")).contains(flag)) envVars.put("TU_DEBUG", (!value.isEmpty() ? value+"," : "")+flag);
+            }
 
             guestProgramLauncherComponent.setBox64Preset(shortcut != null ? shortcut.getExtra("box64Preset", container.getBox64Preset()) : container.getBox64Preset());
         }
