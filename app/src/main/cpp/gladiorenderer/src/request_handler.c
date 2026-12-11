@@ -96,7 +96,7 @@ void gd_handle_glBindBufferBase(GLContext* context) {
     GLuint index = ArrayBuffer_getInt(&context->inputBuffer);
     GLuint buffer = ArrayBuffer_getInt(&context->inputBuffer);
 
-    if (target == GL_UNIFORM_BUFFER) GLBuffer_bind(target, buffer);
+    if (target == GL_UNIFORM_BUFFER || target == GL_TRANSFORM_FEEDBACK_BUFFER) GLBuffer_bind(target, buffer);
     glBindBufferBase(target, index, buffer);
 }
 
@@ -107,7 +107,7 @@ void gd_handle_glBindBufferRange(GLContext* context) {
     GLintptr offset = ArrayBuffer_getInt(&context->inputBuffer);
     GLsizeiptr size = ArrayBuffer_getInt(&context->inputBuffer);
 
-    if (target == GL_UNIFORM_BUFFER) GLBuffer_bind(target, buffer);
+    if (target == GL_UNIFORM_BUFFER || target == GL_TRANSFORM_FEEDBACK_BUFFER) GLBuffer_bind(target, buffer);
     glBindBufferRange(target, index, buffer, offset, size);
 }
 
@@ -121,7 +121,13 @@ void gd_handle_glBindFragDataLocation(GLContext* context) {
 }
 
 void gd_handle_glBindFragDataLocationIndexed(GLContext* context) {
-    println(MSG_DEBUG_UNIMPLEMENTED_FUNC, "glBindFragDataLocationIndexed");
+    GLuint programId = ArrayBuffer_getInt(&context->inputBuffer);
+    GLuint colorNumber = ArrayBuffer_getInt(&context->inputBuffer);
+    GLuint index = ArrayBuffer_getInt(&context->inputBuffer);
+    GLchar* name = context->inputBuffer.buffer + context->inputBuffer.position;
+
+    ShaderProgram* program = ShaderConverter_getProgram(programId);
+    if (program) SparseArray_put(index == 0 ? &program->fragDataLocations : &program->secondaryFragDataLocations, colorNumber, strdup(name));
 }
 
 void gd_handle_glBindFramebuffer(GLContext* context) {
@@ -329,6 +335,7 @@ void gd_handle_glClampColor(GLContext* context) {
 void gd_handle_glClear(GLContext* context) {
     GLbitfield mask = ArrayBuffer_getInt(&context->inputBuffer);
 
+    gd_followWindowSize(context);
     glClear(mask);
 }
 
@@ -1068,16 +1075,19 @@ void gd_handle_glFlushMappedBufferRange(GLContext* context) {
     GLenum target = ArrayBuffer_getInt(&context->inputBuffer);
     GLintptr offset = ArrayBuffer_getInt(&context->inputBuffer);
     GLsizeiptr length = ArrayBuffer_getInt(&context->inputBuffer);
+    // draws still queued on the GPU keep the old data unless the client mapped the range unsynchronized itself
+    GLbitfield access = ArrayBuffer_available(&context->inputBuffer) >= (int)sizeof(GLint) ? ArrayBuffer_getInt(&context->inputBuffer) : GL_MAP_UNSYNCHRONIZED_BIT;
 
     GLBuffer* buffer = GLBuffer_getBound(target);
-    if (buffer) {
-        if (buffer->mappedData) {
+    if (buffer && buffer->mappedData) {
+        if (access & GL_MAP_UNSYNCHRONIZED_BIT) {
             void* dstData = glMapBufferRange(target, offset, length, GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT);
             if (dstData) {
                 memcpy(dstData, buffer->mappedData + offset, length);
                 glUnmapBuffer(target);
             }
         }
+        else glBufferSubData(target, offset, length, buffer->mappedData + offset);
     }
 
     gl_send(context->clientRing, REQUEST_CODE_GL_FLUSH_MAPPED_BUFFER_RANGE, NULL, 0);
@@ -1295,20 +1305,65 @@ void gd_handle_glGetActiveUniform(GLContext* context) {
     gl_send(context->clientRing, REQUEST_CODE_GL_GET_ACTIVE_UNIFORM, context->outputBuffer.buffer, context->outputBuffer.size);
 }
 
+static void sendActiveName(GLContext* context, short requestCode, GLsizei length, const GLchar* name) {
+    ArrayBuffer_rewind(&context->outputBuffer);
+    ArrayBuffer_putInt(&context->outputBuffer, length);
+    ArrayBuffer_putBytes(&context->outputBuffer, name, length + 1);
+    gl_send(context->clientRing, requestCode, context->outputBuffer.buffer, context->outputBuffer.size);
+}
+
 void gd_handle_glGetActiveUniformBlockName(GLContext* context) {
-    println(MSG_DEBUG_UNIMPLEMENTED_FUNC, "glGetActiveUniformBlockName");
+    GLuint program = ArrayBuffer_getInt(&context->inputBuffer);
+    GLuint uniformBlockIndex = ArrayBuffer_getInt(&context->inputBuffer);
+    GLsizei bufSize = ArrayBuffer_getInt(&context->inputBuffer);
+
+    GLsizei length = 0;
+    GLchar name[MAX(bufSize, 1)];
+    name[0] = '\0';
+    glGetActiveUniformBlockName(program, uniformBlockIndex, bufSize, &length, name);
+    sendActiveName(context, REQUEST_CODE_GL_GET_ACTIVE_UNIFORM_BLOCK_NAME, length, name);
 }
 
 void gd_handle_glGetActiveUniformBlockiv(GLContext* context) {
-    println(MSG_DEBUG_UNIMPLEMENTED_FUNC, "glGetActiveUniformBlockiv");
+    GLuint program = ArrayBuffer_getInt(&context->inputBuffer);
+    GLuint uniformBlockIndex = ArrayBuffer_getInt(&context->inputBuffer);
+    GLenum pname = ArrayBuffer_getInt(&context->inputBuffer);
+
+    GLint count = 1;
+    if (pname == GL_UNIFORM_BLOCK_ACTIVE_UNIFORM_INDICES) glGetActiveUniformBlockiv(program, uniformBlockIndex, GL_UNIFORM_BLOCK_ACTIVE_UNIFORMS, &count);
+    count = MAX(count, 1);
+    GLint params[count];
+    memset(params, 0, sizeof(params));
+    glGetActiveUniformBlockiv(program, uniformBlockIndex, pname, params);
+    gl_send(context->clientRing, REQUEST_CODE_GL_GET_ACTIVE_UNIFORM_BLOCKIV, params, sizeof(params));
 }
 
+// GLES has no glGetActiveUniformName; glGetActiveUniform gives the same name
 void gd_handle_glGetActiveUniformName(GLContext* context) {
-    println(MSG_DEBUG_UNIMPLEMENTED_FUNC, "glGetActiveUniformName");
+    GLuint program = ArrayBuffer_getInt(&context->inputBuffer);
+    GLuint uniformIndex = ArrayBuffer_getInt(&context->inputBuffer);
+    GLsizei bufSize = ArrayBuffer_getInt(&context->inputBuffer);
+
+    GLsizei length = 0;
+    GLint size;
+    GLenum type;
+    GLchar name[MAX(bufSize, 1)];
+    name[0] = '\0';
+    glGetActiveUniform(program, uniformIndex, bufSize, &length, &size, &type, name);
+    sendActiveName(context, REQUEST_CODE_GL_GET_ACTIVE_UNIFORM_NAME, length, name);
 }
 
 void gd_handle_glGetActiveUniformsiv(GLContext* context) {
-    println(MSG_DEBUG_UNIMPLEMENTED_FUNC, "glGetActiveUniformsiv");
+    GLuint program = ArrayBuffer_getInt(&context->inputBuffer);
+    GLsizei uniformCount = ArrayBuffer_getInt(&context->inputBuffer);
+    GLuint* uniformIndices = (GLuint*)(context->inputBuffer.buffer + context->inputBuffer.position);
+    ArrayBuffer_skip(&context->inputBuffer, uniformCount * sizeof(GLuint));
+    GLenum pname = ArrayBuffer_getInt(&context->inputBuffer);
+
+    GLint params[MAX(uniformCount, 1)];
+    memset(params, 0, sizeof(params));
+    glGetActiveUniformsiv(program, uniformCount, uniformIndices, pname, params);
+    gl_send(context->clientRing, REQUEST_CODE_GL_GET_ACTIVE_UNIFORMSIV, params, MAX(uniformCount, 0) * sizeof(GLint));
 }
 
 void gd_handle_glGetAttachedShaders(GLContext* context) {
@@ -1411,7 +1466,13 @@ void gd_handle_glGetInteger64v(GLContext* context) {
 }
 
 void gd_handle_glGetIntegeri_v(GLContext* context) {
-    println(MSG_DEBUG_UNIMPLEMENTED_FUNC, "glGetIntegeri_v");
+    GLenum target = ArrayBuffer_getInt(&context->inputBuffer);
+    GLuint index = ArrayBuffer_getInt(&context->inputBuffer);
+
+    GLint data[4] = {0};
+    glGetIntegeri_v(target, index, data);
+    int count = target == GL_VIEWPORT || target == GL_SCISSOR_BOX ? 4 : 1;
+    gl_send(context->clientRing, REQUEST_CODE_GL_GET_INTEGERI_V, data, count * sizeof(GLint));
 }
 
 void gd_handle_glGetIntegerv(GLContext* context) {
@@ -1702,7 +1763,23 @@ void gd_handle_glGetTexParameterfv(GLContext* context) {
 }
 
 void gd_handle_glGetTransformFeedbackVarying(GLContext* context) {
-    println(MSG_DEBUG_UNIMPLEMENTED_FUNC, "glGetTransformFeedbackVarying");
+    GLuint program = ArrayBuffer_getInt(&context->inputBuffer);
+    GLuint index = ArrayBuffer_getInt(&context->inputBuffer);
+    GLsizei bufSize = ArrayBuffer_getInt(&context->inputBuffer);
+
+    GLsizei length = 0;
+    GLsizei size = 0;
+    GLenum type = 0;
+    GLchar name[MAX(bufSize, 1)];
+    name[0] = '\0';
+    glGetTransformFeedbackVarying(program, index, bufSize, &length, &size, &type, name);
+
+    ArrayBuffer_rewind(&context->outputBuffer);
+    ArrayBuffer_putInt(&context->outputBuffer, length);
+    ArrayBuffer_putInt(&context->outputBuffer, size);
+    ArrayBuffer_putInt(&context->outputBuffer, type);
+    ArrayBuffer_putBytes(&context->outputBuffer, name, bufSize);
+    gl_send(context->clientRing, REQUEST_CODE_GL_GET_TRANSFORM_FEEDBACK_VARYING, context->outputBuffer.buffer, context->outputBuffer.size);
 }
 
 void gd_handle_glGetUniformBlockIndex(GLContext* context) {
@@ -1714,7 +1791,18 @@ void gd_handle_glGetUniformBlockIndex(GLContext* context) {
 }
 
 void gd_handle_glGetUniformIndices(GLContext* context) {
-    println(MSG_DEBUG_UNIMPLEMENTED_FUNC, "glGetUniformIndices");
+    GLuint program = ArrayBuffer_getInt(&context->inputBuffer);
+    GLsizei uniformCount = ArrayBuffer_getInt(&context->inputBuffer);
+
+    const GLchar* uniformNames[uniformCount];
+    for (int i = 0; i < uniformCount; i++) {
+        uniformNames[i] = context->inputBuffer.buffer + context->inputBuffer.position;
+        ArrayBuffer_skip(&context->inputBuffer, strlen(uniformNames[i]) + 1);
+    }
+
+    GLuint uniformIndices[uniformCount];
+    glGetUniformIndices(program, uniformCount, uniformNames, uniformIndices);
+    gl_send(context->clientRing, REQUEST_CODE_GL_GET_UNIFORM_INDICES, uniformIndices, sizeof(uniformIndices));
 }
 
 void gd_handle_glGetUniformLocation(GLContext* context) {
@@ -2799,7 +2887,53 @@ void gd_handle_glTexSubImage3D(GLContext* context) {
 }
 
 void gd_handle_glTransformFeedbackVaryings(GLContext* context) {
-    println(MSG_DEBUG_UNIMPLEMENTED_FUNC, "glTransformFeedbackVaryings");
+    GLuint program = ArrayBuffer_getInt(&context->inputBuffer);
+    GLsizei count = ArrayBuffer_getInt(&context->inputBuffer);
+    GLenum bufferMode = ArrayBuffer_getInt(&context->inputBuffer);
+
+    const GLchar* varyings[MAX(count, 1)];
+    for (int i = 0; i < count; i++) {
+        varyings[i] = context->inputBuffer.buffer + context->inputBuffer.position;
+        ArrayBuffer_skip(&context->inputBuffer, strlen(varyings[i]) + 1);
+    }
+    glTransformFeedbackVaryings(program, count, varyings, bufferMode);
+}
+
+void gd_handle_glBindTransformFeedback(GLContext* context) {
+    GLenum target = ArrayBuffer_getInt(&context->inputBuffer);
+    GLuint id = ArrayBuffer_getInt(&context->inputBuffer);
+
+    glBindTransformFeedback(target, id);
+}
+
+void gd_handle_glDeleteTransformFeedbacks(GLContext* context) {
+    GLsizei n = ArrayBuffer_getInt(&context->inputBuffer);
+    GLuint* ids = ArrayBuffer_getBytes(&context->inputBuffer, n * sizeof(GLuint));
+
+    glDeleteTransformFeedbacks(n, ids);
+}
+
+void gd_handle_glGenTransformFeedbacks(GLContext* context) {
+    GLsizei n = ArrayBuffer_getInt(&context->inputBuffer);
+
+    GLuint ids[n];
+    glGenTransformFeedbacks(n, ids);
+    gl_send(context->clientRing, REQUEST_CODE_GL_GEN_TRANSFORM_FEEDBACKS, ids, sizeof(ids));
+}
+
+void gd_handle_glIsTransformFeedback(GLContext* context) {
+    GLuint id = ArrayBuffer_getInt(&context->inputBuffer);
+
+    GLboolean result = glIsTransformFeedback(id);
+    gl_send(context->clientRing, REQUEST_CODE_GL_IS_TRANSFORM_FEEDBACK, &result, sizeof(GLboolean));
+}
+
+void gd_handle_glPauseTransformFeedback(GLContext* context) {
+    glPauseTransformFeedback();
+}
+
+void gd_handle_glResumeTransformFeedback(GLContext* context) {
+    glResumeTransformFeedback();
 }
 
 void gd_handle_glTranslatef(GLContext* context) {
@@ -3847,6 +3981,12 @@ HandleRequestFunc handleRequestFuncs[] = {
     gd_handle_glViewport,
     gd_handle_glWaitSync,
     gd_handle_glWindowPos3f,
+    gd_handle_glBindTransformFeedback,
+    gd_handle_glDeleteTransformFeedbacks,
+    gd_handle_glGenTransformFeedbacks,
+    gd_handle_glIsTransformFeedback,
+    gd_handle_glPauseTransformFeedback,
+    gd_handle_glResumeTransformFeedback,
 };
 
 HandleRequestFunc getHandleRequestFunc(short requestCode) {

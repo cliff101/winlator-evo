@@ -26,6 +26,7 @@ static void getWindowSize(JMethods* jmethods, int windowId, short* outWidth, sho
     *outWidth = windowSizePtr[0];
     *outHeight = windowSizePtr[1];
     (*jmethods->env)->ReleaseShortArrayElements(jmethods->env, windowSize, windowSizePtr, JNI_ABORT);
+    (*jmethods->env)->DeleteLocalRef(jmethods->env, windowSize);
 }
 
 static void createDisplayBuffer(GLContext* context) {
@@ -37,7 +38,8 @@ static void createDisplayBuffer(GLContext* context) {
 
 static void destroyDisplayBuffer() {
     if (currentRenderer && currentRenderer->displayBuffer > 0) {
-        GLFramebuffer_delete(currentRenderer->displayBuffer);
+        // a client can destroy the GLX context this thread renders with, which takes its framebuffers along
+        if (currentRenderer->clientState.framebuffers) GLFramebuffer_delete(currentRenderer->displayBuffer);
         currentRenderer->displayBuffer = 0;
     }
 }
@@ -77,6 +79,16 @@ static void destroyDisplayBufAttachment(GLContext* context) {
     }
 }
 
+static void resizeDisplayBuffer(GLContext* context, short width, short height) {
+    currentRenderer->displaySize[0] = width;
+    currentRenderer->displaySize[1] = height;
+
+    destroyDisplayBuffer();
+    destroyDisplayBufAttachment(context);
+    createDisplayBufAttachment(context);
+    createDisplayBuffer(context);
+}
+
 static void setCurrentRenderWindow(GLContext* context, int windowId) {
     if (windowId == 0) return;
     JMethods* jmethods = &context->jmethods;
@@ -84,7 +96,15 @@ static void setCurrentRenderWindow(GLContext* context, int windowId) {
     short width;
     short height;
     getWindowSize(jmethods, windowId, &width, &height);
-    if (width == 0 || height == 0) return;
+    // the window can still be on its way over the client's X connection, which is read apart from this one
+    for (int i = 0; (width == 0 || height == 0) && windowId != context->missingWindowId && i < 50; i++) {
+        usleep(2000);
+        getWindowSize(jmethods, windowId, &width, &height);
+    }
+    if (width == 0 || height == 0) {
+        context->missingWindowId = windowId;
+        return;
+    }
 
     bool resized = currentRenderer->displaySize[0] != width || currentRenderer->displaySize[1] != height;
     context->currentWindowId = windowId;
@@ -99,13 +119,7 @@ static void setCurrentRenderWindow(GLContext* context, int windowId) {
     // 的 2D 显示路径导致黑屏。GL 接管窗口由 Java 端 updateWindowContent 在首次
     // 成功拷贝时自行 setData(null) 完成，无需在此提前清除。
 
-    currentRenderer->displaySize[0] = width;
-    currentRenderer->displaySize[1] = height;
-
-    destroyDisplayBuffer();
-    destroyDisplayBufAttachment(context);
-    createDisplayBufAttachment(context);
-    createDisplayBuffer(context);
+    resizeDisplayBuffer(context, width, height);
 
     ARRAYS_FILL(currentRenderer->clientState.framebuffer, MAX_FRAMEBUFFER_TARGETS, 0);
     GLRenderer_setDrawBuffer(currentRenderer, GL_BACK);
@@ -115,6 +129,27 @@ static void setCurrentRenderWindow(GLContext* context, int windowId) {
 
     glViewport(0, 0, width, height);
     glScissor(0, 0, width, height);
+}
+
+// clients draw the first frame at a new window size before swapping it, so the display buffer follows the window as a frame starts
+void gd_followWindowSize(GLContext* context) {
+    if (!currentRenderer || currentRenderer->displayBuffer == 0 || context->currentWindowId == 0) return;
+    GLuint drawFramebuffer = currentRenderer->clientState.framebuffer[indexOfGLTarget(GL_DRAW_FRAMEBUFFER)];
+    if (drawFramebuffer != 0 && drawFramebuffer != currentRenderer->displayBuffer) return;
+
+    short width;
+    short height;
+    getWindowSize(&context->jmethods, context->currentWindowId, &width, &height);
+    if (width <= 0 || height <= 0 || (width == currentRenderer->displaySize[0] && height == currentRenderer->displaySize[1])) return;
+
+    GLuint readFramebuffer = currentRenderer->clientState.framebuffer[indexOfGLTarget(GL_READ_FRAMEBUFFER)];
+    bool readsDisplayBuffer = readFramebuffer == 0 || readFramebuffer == currentRenderer->displayBuffer;
+    resizeDisplayBuffer(context, width, height);
+    if (!readsDisplayBuffer) GLFramebuffer_bind(GL_READ_FRAMEBUFFER, readFramebuffer);
+    GLRenderer_setDrawBuffer(currentRenderer, GL_BACK);
+
+    GLTexture* texture = GLTexture_getBound(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, texture ? texture->id : 0);
 }
 
 static void swapDisplayBuffers(GLContext* context, int drawableId) {
@@ -593,10 +628,11 @@ bool readUnboundVertexArrays(GLContext* context, GLenum drawMode, int drawCount,
 
 const char* getGLExtensions(int* outNumExtensions) {
     static int numExtensions = 0;
-    static const char* extensionNames = "GL_EXT_abgr GL_ARB_shadow GL_ARB_window_pos GL_EXT_packed_pixels GL_ARB_vertex_buffer_object GL_ARB_vertex_array_object GL_ARB_texture_border_clamp GL_ARB_texture_env_add GL_EXT_texture_env_add GL_EXT_draw_range_elements GL_EXT_bgra GL_ARB_texture_compression GL_EXT_texture_compression_s3tc GL_EXT_texture_compression_dxt1 GL_EXT_texture_compression_dxt3 GL_EXT_texture_compression_dxt5 GL_ARB_point_parameters GL_EXT_point_parameters GL_EXT_texture_edge_clamp GL_EXT_multi_draw_arrays GL_ARB_multisample GL_EXT_polygon_offset GL_ARB_draw_elements_base_vertex GL_ARB_texture_rectangle GL_EXT_vertex_array GL_ARB_vertex_array_bgra GL_ARB_texture_non_power_of_two GL_EXT_blend_color GL_EXT_blend_minmax GL_EXT_blend_equation_separate GL_EXT_blend_func_separate GL_EXT_blend_subtract GL_EXT_texture_filter_anisotropic GL_ARB_texture_mirrored_repeat GL_ARB_point_sprite GL_ARB_texture_cube_map GL_EXT_texture_cube_map GL_EXT_texture_rg GL_ARB_texture_rg GL_EXT_texture_float GL_ARB_texture_float GL_EXT_texture_half_float GL_EXT_color_buffer_float GL_EXT_color_buffer_half_float GL_EXT_depth_texture GL_ARB_depth_texture GL_ARB_depth_clamp GL_ARB_ES2_compatibility GL_ARB_fragment_shader GL_ARB_vertex_shader GL_ARB_shading_language_100 GL_ARB_draw_instanced GL_EXT_draw_instanced GL_ARB_instanced_arrays GL_EXT_instanced_arrays GL_ARB_framebuffer_object GL_EXT_framebuffer_object GL_EXT_packed_depth_stencil GL_EXT_framebuffer_blit GL_ARB_draw_buffers GL_ARB_internalformat_query GL_ARB_internalformat_query2 GL_ARB_map_buffer_range GL_ARB_draw_buffers_blend GL_ARB_multitexture GL_ARB_texture_env_combine GL_EXT_texture_env_combine GL_ARB_texture_env_dot3 GL_EXT_texture_env_dot3 GL_ARB_shader_objects GL_ARB_vertex_program GL_ARB_fragment_program GL_ARB_buffer_storage GL_EXT_buffer_storage GL_ARB_sync GL_ARB_sampler_objects GL_ARB_texture_multisample GL_ARB_color_buffer_float GL_ARB_occlusion_query GL_ARB_occlusion_query2 GL_EXT_direct_state_access GL_ARB_uniform_buffer_object GL_ARB_timer_query GL_EXT_timer_query GL_ARB_texture_swizzle GL_ARB_copy_buffer GL_ARB_depth_buffer_float GL_ARB_sample_shading GL_ARB_tessellation_shader GL_ARB_derivative_control GL_ARB_compute_shader GL_EXT_gpu_program_parameters";
+    static const char* extensionNames = "GL_EXT_abgr GL_ARB_shadow GL_ARB_window_pos GL_EXT_packed_pixels GL_ARB_vertex_buffer_object GL_ARB_vertex_array_object GL_ARB_texture_border_clamp GL_ARB_texture_env_add GL_EXT_texture_env_add GL_EXT_draw_range_elements GL_EXT_bgra GL_ARB_texture_compression GL_EXT_texture_compression_s3tc GL_EXT_texture_compression_dxt1 GL_EXT_texture_compression_dxt3 GL_EXT_texture_compression_dxt5 GL_ARB_point_parameters GL_EXT_point_parameters GL_EXT_texture_edge_clamp GL_EXT_multi_draw_arrays GL_ARB_multisample GL_EXT_polygon_offset GL_ARB_draw_elements_base_vertex GL_ARB_texture_rectangle GL_EXT_vertex_array GL_ARB_vertex_array_bgra GL_ARB_texture_non_power_of_two GL_EXT_blend_color GL_EXT_blend_minmax GL_EXT_blend_equation_separate GL_EXT_blend_func_separate GL_EXT_blend_subtract GL_EXT_texture_filter_anisotropic GL_ARB_texture_mirrored_repeat GL_ARB_point_sprite GL_ARB_texture_cube_map GL_EXT_texture_cube_map GL_EXT_texture_rg GL_ARB_texture_rg GL_EXT_texture_float GL_ARB_texture_float GL_EXT_texture_half_float GL_EXT_color_buffer_float GL_EXT_color_buffer_half_float GL_EXT_depth_texture GL_ARB_depth_texture GL_ARB_depth_clamp GL_ARB_ES2_compatibility GL_ARB_fragment_shader GL_ARB_vertex_shader GL_ARB_shading_language_100 GL_ARB_draw_instanced GL_EXT_draw_instanced GL_ARB_instanced_arrays GL_EXT_instanced_arrays GL_ARB_framebuffer_object GL_EXT_framebuffer_object GL_EXT_packed_depth_stencil GL_EXT_framebuffer_blit GL_ARB_draw_buffers GL_ARB_internalformat_query GL_ARB_internalformat_query2 GL_ARB_map_buffer_range GL_ARB_draw_buffers_blend GL_ARB_multitexture GL_ARB_texture_env_combine GL_EXT_texture_env_combine GL_ARB_texture_env_dot3 GL_EXT_texture_env_dot3 GL_ARB_shader_objects GL_ARB_vertex_program GL_ARB_fragment_program GL_ARB_buffer_storage GL_EXT_buffer_storage GL_ARB_sync GL_ARB_sampler_objects GL_ARB_texture_multisample GL_ARB_color_buffer_float GL_ARB_occlusion_query GL_ARB_occlusion_query2 GL_EXT_direct_state_access GL_ARB_uniform_buffer_object GL_ARB_timer_query GL_EXT_timer_query GL_ARB_texture_swizzle GL_ARB_copy_buffer GL_ARB_depth_buffer_float GL_ARB_sample_shading GL_ARB_tessellation_shader GL_ARB_derivative_control GL_ARB_compute_shader GL_EXT_gpu_program_parameters GL_ARB_transform_feedback2 GL_ARB_shader_bit_encoding";
 
     if (numExtensions == 0) {
         char* ptr = (char*)extensionNames;
+        numExtensions = 1;
         while ((ptr = strchr(ptr, ' '))) {
             while (*ptr == ' ') ptr++;
             numExtensions++;

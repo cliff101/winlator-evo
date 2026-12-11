@@ -59,6 +59,7 @@ typedef struct ShaderObject {
 typedef struct ShaderProgram {
     GLuint id;
     SparseArray fragDataLocations;
+    SparseArray secondaryFragDataLocations;
     ArrayList attachedShaders;
     bool hasBuiltinUniforms;
     bool hasBuiltinColor;

@@ -69,7 +69,7 @@ void AttribStack_push(GLbitfield mask) {
 
     if (mask & GL_TEXTURE_BIT) {
         stack->activeTexture = currentRenderer->clientState.activeTexture;
-        for (int i = 0, j; i < MAX_TEXTURES; i++) {
+        for (int i = 0, j; i < MAX_TEXTURE_IMAGE_UNITS; i++) {
             for (j = 0; j < MAX_TEXTURE_TARGETS; j++) {
                 stack->boundTexture[i][j] = currentRenderer->clientState.texture[i][j];
             }
@@ -145,7 +145,7 @@ void AttribStack_pop() {
     }
 
     if (stack->mask & GL_TEXTURE_BIT) {
-        for (int i = 0, j; i < MAX_TEXTURES; i++) {
+        for (int i = 0, j; i < MAX_TEXTURE_IMAGE_UNITS; i++) {
             glActiveTexture(GL_TEXTURE0 + i);
             for (j = 0; j < MAX_TEXTURE_TARGETS; j++) {
                 glBindTexture(getTexTargetAt(j), stack->boundTexture[i][j] ? stack->boundTexture[i][j]->id : 0);

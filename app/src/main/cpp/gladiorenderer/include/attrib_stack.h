@@ -48,7 +48,7 @@ typedef struct AttribStack {
 
     uint8_t activeTexture;
     uint8_t activeTexCoord;
-    GLTexture* boundTexture[MAX_TEXTURES][MAX_TEXTURE_TARGETS];
+    GLTexture* boundTexture[MAX_TEXTURE_IMAGE_UNITS][MAX_TEXTURE_TARGETS];
 
     GLint viewportSize[4];
     GLfloat depthRange[2];

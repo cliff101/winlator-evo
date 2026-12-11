@@ -628,6 +628,15 @@ static void extractShaderDataTypes(ShaderCode* shaderCode, char* line) {
     }
 }
 
+static bool hasImplicitConversions() {
+    static int supported = -1;
+    if (supported == -1) {
+        const char* extensions = (const char*)glGetString(GL_EXTENSIONS);
+        supported = extensions && strstr(extensions, "GL_EXT_shader_implicit_conversions") ? 1 : 0;
+    }
+    return supported == 1;
+}
+
 static char* implicitConvertIntToFloat(ShaderCode* shaderCode, char* line) {
     int i;
     int wordStart = -1;
@@ -1261,7 +1270,8 @@ static void iterateShaderSource(ShaderObject* shader, char* code, int size) {
             newLine = replaceReservedWords(shader, newLine);
 
             newLine = implicitConvertFunctionParams(&shader->code, newLine);
-            if (shader->code.flags & FLAG_HAS_OPERATORS) newLine = implicitConvertIntToFloat(&shader->code, newLine);
+            // the driver's own conversions also leave integer-only operands such as shift counts alone
+            if ((shader->code.flags & FLAG_HAS_OPERATORS) && !hasImplicitConversions()) newLine = implicitConvertIntToFloat(&shader->code, newLine);
             if (shader->code.flags & FLAG_SHADER_EXTENSIONS) newLine = replaceShaderExtensions(newLine);
 
             removeVariablesOutOfScope(&shader->code);
@@ -1366,6 +1376,8 @@ static void injectBuiltinVariables(ShaderProgram* program, ShaderObject* shader)
 
     int head = 0;
     insertCodeLine(shader, head++, strdup("#version 320 es"));
+    // desktop GLSL converts int to float implicitly, GLSL ES only with this extension
+    if (hasImplicitConversions()) insertCodeLine(shader, head++, strdup("#extension GL_EXT_shader_implicit_conversions : enable"));
     if (shader->type == GL_FRAGMENT_SHADER) {
         insertCodeLine(shader, head++, strdup("precision highp float;"));
         insertCodeLine(shader, head++, strdup("precision highp int;"));
@@ -1526,6 +1538,7 @@ static void destroyShaderObject(GLClientState* clientState, ShaderObject* shader
 static void destroyShaderProgram(ShaderProgram* program) {
     if (!program) return;
     SparseArray_free(&program->fragDataLocations, true);
+    SparseArray_free(&program->secondaryFragDataLocations, true);
     free(program);
 }
 
@@ -1804,6 +1817,44 @@ static void linkShaderProgram(ShaderProgram* program) {
     }
 }
 
+static int getFragDataBinding(SparseArray* locations, const char* name) {
+    for (int i = 0; i < locations->size; i++) {
+        if (strcmp(locations->entries[i].value, name) == 0) return locations->entries[i].key;
+    }
+    return -1;
+}
+
+// outputs the source leaves without a location take the program's glBindFragDataLocation(Indexed) bindings
+static void applyFragDataBindings(ShaderProgram* program, ShaderObject* shader) {
+    bool hasSecondaryOutput = false;
+    for (int i = 0; i < shader->code.variables.size; i++) {
+        ShaderVariable* variable = shader->code.variables.entries[i].value;
+        if (variable->scopeId > 0 || variable->typeQualifier != TYPE_QUALIFIER_OUT) continue;
+
+        char* line = shader->code.lines.elements[variable->lineStart];
+        if (variable->location != -1) {
+            if (strstr(line, "index")) hasSecondaryOutput = true;
+            continue;
+        }
+
+        int index = 0;
+        int location = getFragDataBinding(&program->fragDataLocations, variable->name);
+        if (location == -1 && (location = getFragDataBinding(&program->secondaryFragDataLocations, variable->name)) != -1) index = 1;
+        if (location == -1 || !cstartswith("layout(", line)) continue;
+
+        char newLine[256];
+        if (index > 0) {
+            snprintf(newLine, sizeof(newLine), "layout(location = %d, index = %d)%s", location, index, strchr(line, ')') + 1);
+            hasSecondaryOutput = true;
+        }
+        else snprintf(newLine, sizeof(newLine), "layout(location = %d)%s", location, strchr(line, ')') + 1);
+        shader->code.lines.elements[variable->lineStart] = strdup(newLine);
+        free(line);
+    }
+
+    if (hasSecondaryOutput) insertCodeLine(shader, 1, strdup("#extension GL_EXT_blend_func_extended : require"));
+}
+
 void ShaderConverter_linkProgram(GLuint programId) {
     GLX_CONTEXT_LOCK();
     ShaderProgram* program = SparseArray_get(currentRenderer->clientState.programs, programId);
@@ -1818,6 +1869,7 @@ void ShaderConverter_linkProgram(GLuint programId) {
         if (shader->compileStatus == COMPILE_STATUS_PENDING && countMainFunctions(shader) > 0) {
             mergeSeparateShaders(program, shader);
             injectBuiltinVariables(program, shader);
+            if (shader->type == GL_FRAGMENT_SHADER) applyFragDataBindings(program, shader);
             compileShaderObject(program, shader);
         }
 

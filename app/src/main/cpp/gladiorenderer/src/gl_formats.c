@@ -68,6 +68,7 @@ static GLFormatInfo renderbufferFormats[] = {
     {GL_R8, GL_RED, GL_UNSIGNED_NORMALIZED, 8, 0, 0, 0, 0, true, true},
     {GL_R8UI, GL_RED_INTEGER, GL_UNSIGNED_INT, 8, 0, 0, 0, 0, true, true},
     {GL_R8I, GL_RED_INTEGER, GL_INT, 8, 0, 0, 0, 0, true, true},
+    {GL_R16, GL_RED, GL_UNSIGNED_NORMALIZED, 16, 0, 0, 0, 0, true, true},
     {GL_R16UI, GL_RED_INTEGER, GL_UNSIGNED_INT, 16, 0, 0, 0, 0, true, true},
     {GL_R16I, GL_RED_INTEGER, GL_INT, 16, 0, 0, 0, 0, true, true},
     {GL_R32UI, GL_RED_INTEGER, GL_UNSIGNED_INT, 32, 0, 0, 0, 0, true, true},
@@ -75,6 +76,7 @@ static GLFormatInfo renderbufferFormats[] = {
     {GL_RG8, GL_RG, GL_UNSIGNED_NORMALIZED, 8, 8, 0, 0, 0, true, true},
     {GL_RG8UI, GL_RG_INTEGER, GL_UNSIGNED_INT, 8, 8, 0, 0, 0, true, true},
     {GL_RG8I, GL_RG_INTEGER, GL_INT, 8, 8, 0, 0, 0, true, true},
+    {GL_RG16, GL_RG, GL_UNSIGNED_NORMALIZED, 16, 16, 0, 0, 0, true, true},
     {GL_RG16UI, GL_RG_INTEGER, GL_UNSIGNED_INT, 16, 16, 0, 0, 0, true, true},
     {GL_RG16I, GL_RG_INTEGER, GL_INT, 16, 16, 0, 0, 0, true, true},
     {GL_RG32UI, GL_RG_INTEGER, GL_UNSIGNED_INT, 32, 32, 0, 0, 0, true, true},
@@ -89,6 +91,7 @@ static GLFormatInfo renderbufferFormats[] = {
     {GL_RGBA8UI, GL_RGBA_INTEGER, GL_UNSIGNED_INT, 8, 8, 8, 8, 0, true, true},
     {GL_RGBA8I, GL_RGBA_INTEGER, GL_INT, 8, 8, 8, 8, 0, true, true},
     {GL_RGB10_A2UI, GL_RGBA_INTEGER, GL_UNSIGNED_INT, 10, 10, 10, 2, 0, true, true},
+    {GL_RGBA16, GL_RGBA, GL_UNSIGNED_NORMALIZED, 16, 16, 16, 16, 0, true, true},
     {GL_RGBA16UI, GL_RGBA_INTEGER, GL_UNSIGNED_INT, 16, 16, 16, 16, 0, true, true},
     {GL_RGBA16I, GL_RGBA_INTEGER, GL_INT, 16, 16, 16, 16, 0, true, true},
     {GL_RGBA32I, GL_RGBA_INTEGER, GL_INT, 32, 32, 32, 32, 0, true, true},
@@ -180,6 +183,12 @@ GLFormatInfo* GLFormats_queryInternalformat(GLenum target, GLenum internalformat
                 break;
             case GL_NUM_SAMPLE_COUNTS:
             case GL_SAMPLES:
+                // multisampled renderbuffers are created by the driver with these same formats
+                if (target == GL_RENDERBUFFER && params && count > 0) {
+                    memset(params, 0, count * sizeof(int));
+                    glGetInternalformativ(GL_RENDERBUFFER, internalformat, pname, count, params);
+                    return targetFormat;
+                }
                 result = 0;
                 break;
             default:

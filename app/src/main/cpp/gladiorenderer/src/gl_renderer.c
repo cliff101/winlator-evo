@@ -581,6 +581,7 @@ void GLRenderer_setCapabilityState(GLRenderer* renderer, GLenum cap, bool state,
         case GL_TEXTURE_CUBE_MAP:
         case GL_TEXTURE_RECTANGLE: {
             uint8_t activeTexture = renderer->clientState.activeTexture;
+            if (activeTexture >= MAX_TEXTURES) break;
             if (state) BITMASK_SET(renderer->state.enabledTextures[activeTexture], getTexTargetFlag(cap));
             else BITMASK_UNSET(renderer->state.enabledTextures[activeTexture], getTexTargetFlag(cap));
             break;
@@ -735,6 +736,7 @@ void GLRenderer_setLightModelParams(GLRenderer* renderer, GLenum pname, GLfloat*
 
 void GLRenderer_setTexEnvParams(GLRenderer* renderer, GLenum target, GLenum pname, float* params) {
     int activeTexture = renderer->clientState.activeTexture;
+    if (activeTexture >= MAX_TEXTURES) return;
     TexEnv* texEnv = &renderer->state.texEnv[activeTexture];
     switch (pname) {
         case GL_TEXTURE_ENV_MODE: {
@@ -932,10 +934,15 @@ int GLRenderer_getParamsv(GLRenderer* renderer, GLenum pname, GLenum type, void*
             break;
         case GL_MAX_TEXTURE_UNITS:
         case GL_MAX_TEXTURE_COORDS:
-        case GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS:
-        case GL_MAX_TEXTURE_IMAGE_UNITS:
             if (params) *(GLint*)params = MAX_TEXTURES;
             break;
+        case GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS:
+        case GL_MAX_TEXTURE_IMAGE_UNITS: {
+            GLint units = 0;
+            glGetIntegerv(pname, &units);
+            if (params) *(GLint*)params = MIN(units, MAX_TEXTURE_IMAGE_UNITS);
+            break;
+        }
         case GL_MAX_RECTANGLE_TEXTURE_SIZE:
         case GL_MAX_TEXTURE_SIZE:
             if (params) *(GLint*)params = 4096;
@@ -1037,7 +1044,7 @@ int GLRenderer_getParamsv(GLRenderer* renderer, GLenum pname, GLenum type, void*
         case GL_TEXTURE_CUBE_MAP:
         case GL_TEXTURE_RECTANGLE: {
             uint8_t activeTexture = renderer->clientState.activeTexture;
-            uint8_t flags = renderer->state.enabledTextures[activeTexture];
+            uint8_t flags = activeTexture < MAX_TEXTURES ? renderer->state.enabledTextures[activeTexture] : 0;
             if (params) *(GLboolean*)params = (flags & getTexTargetFlag(pname)) ? GL_TRUE : GL_FALSE;
             paramSize = sizeof(GLboolean);
             break;
@@ -1055,21 +1062,28 @@ int GLRenderer_getParamsv(GLRenderer* renderer, GLenum pname, GLenum type, void*
             }
 
             switch (pname) {
-                case GL_COLOR_WRITEMASK:
-                    paramSize = 4 * sizeof(GLboolean);
-                    break;
                 case GL_DEPTH_RANGE:
                 case GL_ALIASED_POINT_SIZE_RANGE:
                 case GL_ALIASED_LINE_WIDTH_RANGE:
                 case GL_MAX_VIEWPORT_DIMS:
-                    paramSize = 2 * sizeof(GLfloat);
+                    paramSize *= 2;
                     break;
+                case GL_COLOR_WRITEMASK:
                 case GL_SCISSOR_BOX:
                 case GL_VIEWPORT:
                 case GL_BLEND_COLOR:
                 case GL_COLOR_CLEAR_VALUE:
-                    paramSize = 4 * sizeof(GLint);
+                    paramSize *= 4;
                     break;
+                case GL_COMPRESSED_TEXTURE_FORMATS:
+                case GL_PROGRAM_BINARY_FORMATS:
+                case GL_SHADER_BINARY_FORMATS: {
+                    GLint count = 0;
+                    glGetIntegerv(pname == GL_COMPRESSED_TEXTURE_FORMATS ? GL_NUM_COMPRESSED_TEXTURE_FORMATS :
+                                  pname == GL_PROGRAM_BINARY_FORMATS ? GL_NUM_PROGRAM_BINARY_FORMATS : GL_NUM_SHADER_BINARY_FORMATS, &count);
+                    paramSize *= MAX(count, 1);
+                    break;
+                }
             }
 
             switch (type) {
