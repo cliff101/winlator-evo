@@ -52,6 +52,9 @@ public abstract class WineUtils {
         "Software\\Classes\\Wow6432Node\\CLSID\\{083863F1-70DE-11D0-BD40-00A0C911CE86}\\Instance\\{6BC1CFFA-8FC1-4261-AC22-CFB4CC38DB50}"
     };
     private static final int MERIT_UNLIKELY = 0x00200000;
+    private static final int CONSOLE_OLD_BUFFER_SIZE = 150 << 16 | 80;
+    private static final int CONSOLE_OLD_WINDOW_SIZE = 25 << 16 | 80;
+    private static final int CONSOLE_BUFFER_SIZE = 1000 << 16 | 80;
 
     public static void createDosdevicesSymlinks(Container container, boolean addDriveCDRom) {
         File rootDir = container.getRootDir();
@@ -198,6 +201,14 @@ public abstract class WineUtils {
 
             // Uniscribe (edit controls...) draws CJK text missing from the selected font with SimSun, which is not installed
             if (new File(fontsDir, CJKFallbackFont.FILE_NAME).isFile()) registryEditor.setStringValue("Software\\Wine\\Fonts\\Replacements", "SimSun", CJKFallbackFont.FAMILY);
+
+            // the console saves all its defaults on its first start, so untouched older ones still turn mouse selection off
+            if (Integer.valueOf(0).equals(registryEditor.getDwordValue("Console", "QuickEdit")) &&
+                Integer.valueOf(CONSOLE_OLD_BUFFER_SIZE).equals(registryEditor.getDwordValue("Console", "ScreenBufferSize")) &&
+                Integer.valueOf(CONSOLE_OLD_WINDOW_SIZE).equals(registryEditor.getDwordValue("Console", "WindowSize"))) {
+                registryEditor.setDwordValue("Console", "QuickEdit", 1);
+                registryEditor.setDwordValue("Console", "ScreenBufferSize", CONSOLE_BUFFER_SIZE);
+            }
         }
     }
 
