@@ -13,11 +13,16 @@ import com.winlator.xserver.events.ConfigureRequest;
 import com.winlator.xserver.events.DestroyNotify;
 import com.winlator.xserver.events.Event;
 import com.winlator.xserver.events.Expose;
+import com.winlator.xserver.events.FocusEvent;
 import com.winlator.xserver.events.MapNotify;
 import com.winlator.xserver.events.MapRequest;
+import com.winlator.xserver.events.RawEvent;
+import com.winlator.xserver.events.ReparentNotify;
 import com.winlator.xserver.events.ResizeRequest;
 import com.winlator.xserver.events.UnmapNotify;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -43,6 +48,8 @@ public class WindowManager extends XResourceManager {
 
         default void onUpdateWindowAttributes(Window window, Bitmask mask) {}
 
+        default void onUpdateWindowShape(Window window) {}
+
         default void onModifyWindowProperty(Window window, Property property) {}
     }
 
@@ -59,6 +66,15 @@ public class WindowManager extends XResourceManager {
         return windows.get(id);
     }
 
+    // a window of the server itself, outside the window tree, that clients can address
+    public Window createInternalWindow() {
+        int id = IDGenerator.generate();
+        Window window = new Window(id, null, (short)0, (short)0, (short)1, (short)1, null);
+        window.attributes.setWindowClass(WindowAttributes.WindowClass.INPUT_ONLY);
+        windows.put(id, window);
+        return window;
+    }
+
     public ArrayList<Window> findDialogWindows(int id) {
         ArrayList<Window> result = new ArrayList<>();
         for (int i = 0; i < windows.size(); i++) {
@@ -66,6 +82,18 @@ public class WindowManager extends XResourceManager {
             if (window != null && window.getTransientFor() == id && window.isDialogBox()) result.add(window);
         }
         return result;
+    }
+
+    // asks the window manager of the desktop to activate the window, as pagers do
+    public void requestActivation(Window window) {
+        ByteBuffer data = ByteBuffer.allocate(32).order(ByteOrder.LITTLE_ENDIAN);
+        data.put((byte)33);
+        data.put((byte)32);
+        data.putShort((short)0);
+        data.putInt(window.id);
+        data.putInt(Atom.internAtom("_NET_ACTIVE_WINDOW"));
+        data.putInt(2);
+        rootWindow.sendEvent(new Bitmask(Event.SUBSTRUCTURE_REDIRECT | Event.SUBSTRUCTURE_NOTIFY), new RawEvent(data.array()));
     }
 
     public Window findWindowWithProcessId(int processId) {
@@ -98,10 +126,10 @@ public class WindowManager extends XResourceManager {
         parent.removeChild(window);
     }
 
-    public void mapWindow(Window window) {
+    public void mapWindow(Window window, XClient client) {
         if (!window.attributes.isMapped()) {
             Window parent = window.getParent();
-            if (!parent.hasEventListenerFor(Event.SUBSTRUCTURE_REDIRECT) || window.attributes.isOverrideRedirect()) {
+            if (!parent.hasOtherClientEventListenerFor(Event.SUBSTRUCTURE_REDIRECT, client) || window.attributes.isOverrideRedirect()) {
                 window.attributes.setMapped(true);
                 window.sendEvent(Event.STRUCTURE_NOTIFY, new MapNotify(window, window));
                 parent.sendEvent(Event.SUBSTRUCTURE_NOTIFY, new MapNotify(parent, window));
@@ -123,9 +151,9 @@ public class WindowManager extends XResourceManager {
         }
     }
 
-    public void mapSubWindows(Window window) {
-        for (Window child : window.getChildren()) mapSubWindows(child);
-        mapWindow(window);
+    public void mapSubWindows(Window window, XClient client) {
+        List<Window> children = window.getChildren();
+        for (int i = children.size() - 1; i >= 0; i--) mapWindow(children.get(i), client);
     }
 
     public Window getFocusedWindow() {
@@ -135,20 +163,69 @@ public class WindowManager extends XResourceManager {
     public void revertFocus() {
         switch (focusRevertTo) {
             case NONE:
-                focusedWindow = null;
+                setFocus(null, focusRevertTo);
                 break;
             case POINTER_ROOT:
-                focusedWindow = rootWindow;
+                setFocus(rootWindow, focusRevertTo);
                 break;
             case PARENT:
-                if (focusedWindow.getParent() != null) focusedWindow = focusedWindow.getParent();
+                if (focusedWindow.getParent() != null) setFocus(focusedWindow.getParent(), focusRevertTo);
                 break;
         }
     }
 
     public void setFocus(Window focusedWindow, FocusRevertTo focusRevertTo) {
+        Window previous = this.focusedWindow;
         this.focusedWindow = focusedWindow;
         this.focusRevertTo = focusRevertTo;
+        if (previous != focusedWindow) sendFocusEvents(previous, focusedWindow);
+    }
+
+    private void sendFocusEvent(boolean focusIn, FocusEvent.Detail detail, Window window) {
+        if (windows.get(window.id) == window) {
+            window.sendEvent(Event.FOCUS_CHANGE, new FocusEvent(focusIn, detail, window, FocusEvent.Mode.NORMAL));
+        }
+    }
+
+    // the windows strictly between an ancestor (null: above the root) and a window, from the top down
+    private static ArrayList<Window> windowsBetween(Window ancestor, Window window) {
+        ArrayList<Window> path = new ArrayList<>();
+        for (Window parent = window.getParent(); parent != null && parent != ancestor; parent = parent.getParent()) path.add(0, parent);
+        return path;
+    }
+
+    // FocusOut and FocusIn as the protocol orders them for the focus moving from one window to another (null: none)
+    private void sendFocusEvents(Window from, Window to) {
+        if (from != null && to != null) {
+            if (to.isAncestorOf(from)) {
+                sendFocusEvent(false, FocusEvent.Detail.ANCESTOR, from);
+                for (Window window = from.getParent(); window != to; window = window.getParent()) sendFocusEvent(false, FocusEvent.Detail.VIRTUAL, window);
+                sendFocusEvent(true, FocusEvent.Detail.INFERIOR, to);
+            }
+            else if (from.isAncestorOf(to)) {
+                sendFocusEvent(false, FocusEvent.Detail.INFERIOR, from);
+                for (Window window : windowsBetween(from, to)) sendFocusEvent(true, FocusEvent.Detail.VIRTUAL, window);
+                sendFocusEvent(true, FocusEvent.Detail.ANCESTOR, to);
+            }
+            else {
+                Window common = from.getParent();
+                while (common != null && !common.isAncestorOf(to)) common = common.getParent();
+                sendFocusEvent(false, FocusEvent.Detail.NONLINEAR, from);
+                for (Window window = from.getParent(); window != null && window != common; window = window.getParent()) sendFocusEvent(false, FocusEvent.Detail.NONLINEAR_VIRTUAL, window);
+                for (Window window : windowsBetween(common, to)) sendFocusEvent(true, FocusEvent.Detail.NONLINEAR_VIRTUAL, window);
+                sendFocusEvent(true, FocusEvent.Detail.NONLINEAR, to);
+            }
+        }
+        else if (from != null) {
+            sendFocusEvent(false, FocusEvent.Detail.NONLINEAR, from);
+            for (Window window = from.getParent(); window != null; window = window.getParent()) sendFocusEvent(false, FocusEvent.Detail.NONLINEAR_VIRTUAL, window);
+            sendFocusEvent(true, FocusEvent.Detail.NONE, rootWindow);
+        }
+        else if (to != null) {
+            sendFocusEvent(false, FocusEvent.Detail.NONE, rootWindow);
+            for (Window window : windowsBetween(null, to)) sendFocusEvent(true, FocusEvent.Detail.NONLINEAR_VIRTUAL, window);
+            sendFocusEvent(true, FocusEvent.Detail.NONLINEAR, to);
+        }
     }
 
     public FocusRevertTo getFocusRevertTo() {
@@ -195,10 +272,10 @@ public class WindowManager extends XResourceManager {
         return window;
     }
 
-    private void changeWindowGeometry(Window window, short x, short y, short width, short height) {
+    private boolean changeWindowGeometry(Window window, short x, short y, short width, short height, XClient client) {
         boolean resized = window.getWidth() != width || window.getHeight() != height;
-        if (resized && window.hasEventListenerFor(Event.RESIZE_REDIRECT)) {
-            window.sendEvent(Event.SUBSTRUCTURE_REDIRECT, new ResizeRequest(window, width, height));
+        if (resized && window.hasOtherClientEventListenerFor(Event.RESIZE_REDIRECT, client)) {
+            window.sendEvent(Event.RESIZE_REDIRECT, new ResizeRequest(window, width, height));
             width = window.getWidth();
             height = window.getHeight();
             resized = false;
@@ -220,10 +297,7 @@ public class WindowManager extends XResourceManager {
             window.setHeight(height);
             triggerOnUpdateWindowGeometry(window, resized);
         }
-
-        if (resized && window.isInputOutput() && window.attributes.isMapped()) {
-            window.sendEvent(new Expose(window));
-        }
+        return resized && window.isInputOutput() && window.attributes.isMapped();
     }
 
     private void changeWindowZOrder(Window.StackMode stackMode, Window window, Window sibling) {
@@ -239,7 +313,7 @@ public class WindowManager extends XResourceManager {
         triggerOnChangeWindowZOrder(window);
     }
 
-    public void configureWindow(Window window, Bitmask valueMask, XInputStream inputStream) throws XRequestError {
+    public void configureWindow(Window window, Bitmask valueMask, XInputStream inputStream, XClient client) throws XRequestError {
         short x = window.getX();
         short y = window.getY();
         short width = window.getWidth();
@@ -279,8 +353,8 @@ public class WindowManager extends XResourceManager {
 
         Window parent = window.getParent();
         boolean overrideRedirect = window.attributes.isOverrideRedirect();
-        if (!parent.hasEventListenerFor(Event.SUBSTRUCTURE_REDIRECT) || overrideRedirect) {
-            changeWindowGeometry(window, x, y, width, height);
+        if (!parent.hasOtherClientEventListenerFor(Event.SUBSTRUCTURE_REDIRECT, client) || overrideRedirect) {
+            boolean exposed = changeWindowGeometry(window, x, y, width, height, client);
 
             window.setBorderWidth(borderWidth);
             if (stackMode != null) changeWindowZOrder(stackMode, window, sibling);
@@ -288,16 +362,27 @@ public class WindowManager extends XResourceManager {
             Window previousSibling = window.previousSibling();
             window.sendEvent(Event.STRUCTURE_NOTIFY, new ConfigureNotify(window, window, previousSibling, x, y, width, height, borderWidth, overrideRedirect));
             parent.sendEvent(Event.SUBSTRUCTURE_NOTIFY, new ConfigureNotify(parent, window, previousSibling, x, y, width, height, borderWidth, overrideRedirect));
+            // clients learn the new size before they redraw
+            if (exposed) window.sendEvent(new Expose(window));
         }
         else parent.sendEvent(Event.SUBSTRUCTURE_REDIRECT, new ConfigureRequest(parent, window, window.previousSibling(), x, y, width, height, borderWidth, stackMode, valueMask));
     }
 
-    public void reparentWindow(Window window, Window newParent, short x, short y) {
+    public void reparentWindow(Window window, Window newParent, short x, short y, XClient client) {
+        boolean mapped = window.attributes.isMapped();
+        if (mapped) unmapWindow(window);
+
         Window oldParent = window.getParent();
         if (oldParent != null) oldParent.removeChild(window);
         newParent.addChild(window);
         window.setX(x);
         window.setY(y);
+
+        window.sendEvent(Event.STRUCTURE_NOTIFY, new ReparentNotify(window, window, newParent, x, y));
+        if (oldParent != null) oldParent.sendEvent(Event.SUBSTRUCTURE_NOTIFY, new ReparentNotify(oldParent, window, newParent, x, y));
+        newParent.sendEvent(Event.SUBSTRUCTURE_NOTIFY, new ReparentNotify(newParent, window, newParent, x, y));
+
+        if (mapped) mapWindow(window, client);
         triggerOnChangeWindowZOrder(window);
     }
 
@@ -356,6 +441,12 @@ public class WindowManager extends XResourceManager {
     public void triggerOnUpdateWindowAttributes(Window window, Bitmask mask) {
         for (int i = onWindowModificationListeners.size()-1; i >= 0; i--) {
             onWindowModificationListeners.get(i).onUpdateWindowAttributes(window, mask);
+        }
+    }
+
+    public void triggerOnUpdateWindowShape(Window window) {
+        for (int i = onWindowModificationListeners.size()-1; i >= 0; i--) {
+            onWindowModificationListeners.get(i).onUpdateWindowShape(window);
         }
     }
 

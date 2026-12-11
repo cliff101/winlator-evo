@@ -6,6 +6,11 @@ import android.util.SparseArray;
 public class PixmapManager extends XResourceManager {
     public final Visual visual;
     public final Visual[] supportedVisuals;
+    // pixmaps of the depths of RENDER's A8 and x8r8g8b8 formats have no window visual
+    private final Visual[] pixmapVisuals = {
+        new Visual(IDGenerator.generate(), false, 8, 8, 0, 0, 0),
+        new Visual(IDGenerator.generate(), false, 24, 8, 0xff0000, 0x00ff00, 0x0000ff)
+    };
     public final PixmapFormat[] supportedPixmapFormats;
     private final SparseArray<Pixmap> pixmaps = new SparseArray<>();
 
@@ -40,6 +45,9 @@ public class PixmapManager extends XResourceManager {
     public Visual getVisualForDepth(byte depth) {
         if (depth == visual.depth) return visual;
         for (Visual visual : supportedVisuals) {
+            if (depth == visual.depth) return visual;
+        }
+        for (Visual visual : pixmapVisuals) {
             if (depth == visual.depth) return visual;
         }
         return null;

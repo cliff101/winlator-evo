@@ -5,7 +5,7 @@
 
 #define MAX_FDS 32
 
-static inline int send_fds(int sockFd, int* fds, int numFds, void* data, int size) {
+static inline int send_fds_flags(int sockFd, int* fds, int numFds, void* data, int size, int flags) {
     if (!data) size = 1;
     char zero = 0;
     struct iovec iovmsg = {.iov_base = data ? data : &zero, .iov_len = size};
@@ -30,7 +30,11 @@ static inline int send_fds(int sockFd, int* fds, int numFds, void* data, int siz
     cmsg->cmsg_len = msg.msg_controllen;
 
     for (int i = 0; i < numFds; i++) ((int*)CMSG_DATA(cmsg))[i] = fds[i];
-    return sendmsg(sockFd, &msg, 0);
+    return sendmsg(sockFd, &msg, flags);
+}
+
+static inline int send_fds(int sockFd, int* fds, int numFds, void* data, int size) {
+    return send_fds_flags(sockFd, fds, numFds, data, size, 0);
 }
 
 static inline int recv_fds(int sockFd, int* outFds, int* outNumFds, void* outData, int size) {

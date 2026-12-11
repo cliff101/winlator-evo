@@ -2,6 +2,7 @@ package com.winlator.xserver;
 
 import android.util.SparseArray;
 
+import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 
 public class CursorManager extends XResourceManager {
@@ -20,6 +21,29 @@ public class CursorManager extends XResourceManager {
         if (cursors.indexOfKey(id) >= 0) return null;
         Drawable drawable = drawableManager.createDrawable(0, sourcePixmap.drawable.width, sourcePixmap.drawable.height, sourcePixmap.drawable.visual);
         Cursor cursor = new Cursor(id, x, y, drawable, sourcePixmap.drawable, maskPixmap != null ? maskPixmap.drawable : null);
+        cursors.put(id, cursor);
+        triggerOnCreateResourceListener(cursor);
+        return cursor;
+    }
+
+    public Cursor createCursor(int id, short x, short y, Drawable image, boolean premultiplied) {
+        if (cursors.indexOfKey(id) >= 0) return null;
+        Drawable drawable = drawableManager.createDrawable(0, image.width, image.height, image.visual);
+        ByteBuffer src = image.getData();
+        ByteBuffer dst = drawable.getData();
+        // RENDER images have colors premultiplied by alpha, cursor images do not
+        for (int i = 0; src != null && dst != null && i + 3 < src.capacity() && i + 3 < dst.capacity(); i += 4) {
+            int alpha = src.get(i + 3) & 0xff;
+            for (int c = 0; c < 3; c++) {
+                int value = src.get(i + c) & 0xff;
+                if (premultiplied) value = alpha > 0 ? Math.min(255, value * 255 / alpha) : 0;
+                dst.put(i + c, (byte)value);
+            }
+            dst.put(i + 3, (byte)alpha);
+        }
+        drawable.forceUpdate();
+
+        Cursor cursor = new Cursor(id, x, y, drawable, image, null);
         cursors.put(id, cursor);
         triggerOnCreateResourceListener(cursor);
         return cursor;

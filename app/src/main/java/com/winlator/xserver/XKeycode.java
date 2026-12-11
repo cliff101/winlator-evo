@@ -102,6 +102,7 @@ public enum XKeycode {
     KEY_NEXT(117),
     KEY_INSERT(118),
     KEY_DEL(119),
+    KEY_SUPER(92),
     KEY_CUSTOM_1(93),
     KEY_CUSTOM_2(94),
     KEY_CUSTOM_3(97),

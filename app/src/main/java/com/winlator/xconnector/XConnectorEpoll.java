@@ -145,6 +145,9 @@ public class XConnectorEpoll {
     @CriticalNative
     public static native void closeFd(int fd);
 
+    @CriticalNative
+    public static native int getPeerPid(int fd);
+
     private native long nativeAllocate(String sockPath);
 
     private static native void destroy(long nativePtr);

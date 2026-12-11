@@ -10,7 +10,7 @@ import dalvik.annotation.optimization.CriticalNative;
 
 public class XOutputStream implements XStreamLock {
     private final ReentrantLock lock = new ReentrantLock();
-    private final long nativePtr;
+    private long nativePtr;
 
     static {
         System.loadLibrary("winlator");
@@ -52,7 +52,7 @@ public class XOutputStream implements XStreamLock {
     }
 
     public void write(byte[] data, int offset, int length) {
-        for (int i = offset; i < length; i++) writeByte(nativePtr, data[i]);
+        for (int i = 0; i < length; i++) writeByte(nativePtr, data[offset + i]);
     }
 
     public void writeShortAt(int position, short value) {
@@ -108,7 +108,15 @@ public class XOutputStream implements XStreamLock {
     }
 
     public void destroy() {
-        destroy(nativePtr);
+        // other threads may still be writing to this client
+        lock.lock();
+        try {
+            destroy(nativePtr);
+            nativePtr = 0;
+        }
+        finally {
+            lock.unlock();
+        }
     }
 
     @Override

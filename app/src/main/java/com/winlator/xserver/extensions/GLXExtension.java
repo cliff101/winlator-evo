@@ -24,6 +24,7 @@ import com.winlator.xserver.errors.GLXBadFBConfig;
 import com.winlator.xserver.errors.XRequestError;
 
 import java.io.IOException;
+import java.util.Arrays;
 
 public class GLXExtension extends Extension {
     public static final byte MAJOR_VERSION = 1;
@@ -210,8 +211,10 @@ public class GLXExtension extends Extension {
         inputStream.skip(4);
 
         final int numFBConfigs = 1;
-        final int numProperties = 11;
-        final int[] properties = new int[]{
+        final boolean linuxDesktop = xServer.isLinuxDesktop();
+        // Linux programs match configs to their windows by visual and render offscreen into pbuffers
+        final int drawableType = linuxDesktop ? GLXEnums.GLX_WINDOW_BIT | GLXEnums.GLX_PBUFFER_BIT : GLXEnums.GLX_WINDOW_BIT;
+        int[] properties = new int[]{
             GLXEnums.GLX_FBCONFIG_ID, DEFAULT_FBCONFIG_ID,
             GLXEnums.GLX_RED_SIZE, 8,
             GLXEnums.GLX_GREEN_SIZE, 8,
@@ -221,9 +224,22 @@ public class GLXExtension extends Extension {
             GLXEnums.GLX_STENCIL_SIZE, 8,
             GLXEnums.GLX_BUFFER_SIZE, 32,
             GLXEnums.GLX_DOUBLEBUFFER, 1,
-            GLXEnums.GLX_DRAWABLE_TYPE, GLXEnums.GLX_WINDOW_BIT,
+            GLXEnums.GLX_DRAWABLE_TYPE, drawableType,
             GLXEnums.GLX_RENDER_TYPE, GLXEnums.GLX_RGBA_BIT
         };
+
+        if (linuxDesktop) {
+            int[] visualProperties = new int[]{
+                GLXEnums.GLX_VISUAL_ID, xServer.pixmapManager.visual.id,
+                GLXEnums.GLX_X_VISUAL_TYPE, GLXEnums.GLX_TRUE_COLOR,
+                GLXEnums.GLX_X_RENDERABLE, 1,
+                GLXEnums.GLX_CONFIG_CAVEAT, GLXEnums.GLX_NONE
+            };
+            int length = properties.length;
+            properties = Arrays.copyOf(properties, length + visualProperties.length);
+            System.arraycopy(visualProperties, 0, properties, length, visualProperties.length);
+        }
+        final int numProperties = properties.length / 2;
 
         try (XStreamLock lock = outputStream.lock()) {
             outputStream.writeByte(RESPONSE_CODE_SUCCESS);

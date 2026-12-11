@@ -173,12 +173,15 @@ static void XConnectorEpoll_killConnection(XConnectorEpoll* connector, Connected
     }
     else removeFdFromEpoll(connector->epollFd, client->fd);
 
-    CLOSEFD(client->fd);
+    // other threads may still be sending to this client: they fail now, and the descriptor is not reused under them
+    shutdown(client->fd, SHUT_RDWR);
 
     if (client->tag) {
         (*jmethods->env)->CallVoidMethod(jmethods->env, jmethods->obj, jmethods->handleConnectionShutdown, client->tag);
         client->tag = NULL;
     }
+
+    CLOSEFD(client->fd);
 }
 
 static void* pollThread(void* param) {
@@ -266,6 +269,13 @@ static void XConnectorEpoll_stopEpollThread(XConnectorEpoll* connector) {
 JNIEXPORT void JNICALL
 Java_com_winlator_xconnector_XConnectorEpoll_closeFd(jint fd) {
     CLOSEFD(fd);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_winlator_xconnector_XConnectorEpoll_getPeerPid(jint fd) {
+    struct ucred cred;
+    socklen_t length = sizeof(cred);
+    return getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &length) == 0 ? cred.pid : 0;
 }
 
 JNIEXPORT jlong JNICALL

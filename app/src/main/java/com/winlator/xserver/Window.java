@@ -7,6 +7,7 @@ import com.winlator.core.Bitmask;
 import com.winlator.renderer.FullscreenTransformation;
 import com.winlator.xserver.events.Event;
 import com.winlator.xserver.events.PropertyNotify;
+import com.winlator.xserver.extensions.ShapeExtension;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -129,6 +130,12 @@ public class Window extends XResource {
 
     public Property getProperty(int id) {
         return properties.get(id);
+    }
+
+    public int[] getPropertyNames() {
+        int[] names = new int[properties.size()];
+        for (int i = 0; i < names.length; i++) names[i] = properties.keyAt(i);
+        return names;
     }
 
     public void addProperty(Property property) {
@@ -313,6 +320,20 @@ public class Window extends XResource {
         return false;
     }
 
+    public boolean hasClientEventListenerFor(int eventId, XClient client) {
+        for (EventListener eventListener : eventListeners) {
+            if (eventListener.isInterestedIn(eventId) && eventListener.client == client) return true;
+        }
+        return false;
+    }
+
+    public boolean hasOtherClientEventListenerFor(int eventId, XClient client) {
+        for (EventListener eventListener : eventListeners) {
+            if (eventListener.isInterestedIn(eventId) && eventListener.client != client) return true;
+        }
+        return false;
+    }
+
     public boolean hasEventListenerFor(Bitmask mask) {
         for (EventListener eventListener : eventListeners) {
             if (eventListener.isInterestedIn(mask)) return true;
@@ -368,7 +389,8 @@ public class Window extends XResource {
         short[] localPoint = rootPointToLocal(rootX, rootY, useFullscreenTransformation);
         short width = fullscreenTransformation != null && useFullscreenTransformation ? fullscreenTransformation.width : this.width;
         short height = fullscreenTransformation != null && useFullscreenTransformation ? fullscreenTransformation.height : this.height;
-        return localPoint[0] >= 0 && localPoint[1] >= 0 && localPoint[0] <= width && localPoint[1] <= height;
+        if (localPoint[0] < 0 || localPoint[1] < 0 || localPoint[0] > width || localPoint[1] > height) return false;
+        return (fullscreenTransformation != null && useFullscreenTransformation) || ShapeExtension.containsPoint(this, localPoint[0], localPoint[1]);
     }
 
     public short[] rootPointToLocal(short x, short y) {

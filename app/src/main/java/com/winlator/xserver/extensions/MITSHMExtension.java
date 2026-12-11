@@ -7,9 +7,11 @@ import com.winlator.xconnector.XOutputStream;
 import com.winlator.xconnector.XStreamLock;
 import com.winlator.xserver.Drawable;
 import com.winlator.xserver.GraphicsContext;
+import com.winlator.xserver.SHMSegmentManager;
 import com.winlator.xserver.XClient;
 import com.winlator.xserver.XLock;
 import com.winlator.xserver.XServer;
+import com.winlator.xserver.errors.BadAccess;
 import com.winlator.xserver.errors.BadDrawable;
 import com.winlator.xserver.errors.BadGraphicsContext;
 import com.winlator.xserver.errors.BadImplementation;
@@ -61,18 +63,26 @@ public class MITSHMExtension extends Extension {
             outputStream.writeShort((short)0);
             outputStream.writeShort((short)0);
             outputStream.writeByte((byte)0);
+            outputStream.writePad(15);
         }
+    }
+
+    // there are no SysV segments to attach without the shared memory service of Wine containers
+    private SHMSegmentManager getSHMSegmentManager() throws XRequestError {
+        SHMSegmentManager shmSegmentManager = xServer.getSHMSegmentManager();
+        if (shmSegmentManager == null) throw new BadAccess();
+        return shmSegmentManager;
     }
 
     private void attach(XClient client, XInputStream inputStream, XOutputStream outputStream) throws IOException, XRequestError {
         int xid = inputStream.readInt();
         int shmid = inputStream.readInt();
         inputStream.skip(4);
-        xServer.getSHMSegmentManager().attach(xid, shmid);
+        getSHMSegmentManager().attach(xid, shmid);
     }
 
     private void detach(XClient client, XInputStream inputStream, XOutputStream outputStream) throws IOException, XRequestError {
-        xServer.getSHMSegmentManager().detach(inputStream.readInt());
+        getSHMSegmentManager().detach(inputStream.readInt());
     }
 
     private void putImage(XClient client, XInputStream inputStream, XOutputStream outputStream) throws IOException, XRequestError {
@@ -97,7 +107,7 @@ public class MITSHMExtension extends Extension {
         GraphicsContext graphicsContext = xServer.graphicsContextManager.getGraphicsContext(gcId);
         if (graphicsContext == null) throw new BadGraphicsContext(gcId);
 
-        ByteBuffer data = xServer.getSHMSegmentManager().getData(shmseg);
+        ByteBuffer data = getSHMSegmentManager().getData(shmseg);
         if (data == null) throw new BadSHMSegment(shmseg);
 
         if (graphicsContext.getFunction() != GraphicsContext.Function.COPY) {

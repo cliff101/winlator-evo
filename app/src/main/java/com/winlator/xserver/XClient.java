@@ -7,6 +7,7 @@ import com.winlator.core.Callback;
 import com.winlator.xconnector.ConnectedClient;
 import com.winlator.xconnector.XInputStream;
 import com.winlator.xconnector.XOutputStream;
+import com.winlator.xconnector.XStreamLock;
 import com.winlator.xserver.events.Event;
 
 import java.io.IOException;
@@ -22,6 +23,7 @@ public class XClient extends ConnectedClient implements XResourceManager.OnResou
     private int initialLength;
     private final ArrayMap<Window, EventListener> eventListeners = new ArrayMap<>();
     private final ArrayList<XResource> resources = new ArrayList<>();
+    private final ArrayList<Window> saveSet = new ArrayList<>();
     private final ArrayList<Callback<XClient>> onDestroyListeners = new ArrayList<>();
 
     public XClient(long nativePtr, int fd, XServer xServer) {
@@ -34,6 +36,7 @@ public class XClient extends ConnectedClient implements XResourceManager.OnResou
             xServer.pixmapManager.addOnResourceLifecycleListener(this);
             xServer.graphicsContextManager.addOnResourceLifecycleListener(this);
             xServer.cursorManager.addOnResourceLifecycleListener(this);
+            xServer.clients.add(this);
         }
     }
 
@@ -51,7 +54,8 @@ public class XClient extends ConnectedClient implements XResourceManager.OnResou
     }
 
     public void sendEvent(Event event) {
-        try {
+        // read under the stream lock, so an event never carries an older sequence number than a reply written before it
+        try (XStreamLock lock = outputStream.lock()) {
             event.send(sequenceNumber, outputStream);
         }
         catch (IOException e) {
@@ -72,8 +76,38 @@ public class XClient extends ConnectedClient implements XResourceManager.OnResou
         this.authenticated = authenticated;
     }
 
+    public void changeSaveSet(Window window, boolean insert) {
+        synchronized (saveSet) {
+            if (!insert) {
+                saveSet.remove(window);
+            }
+            else if (!saveSet.contains(window)) saveSet.add(window);
+        }
+    }
+
+    // windows of other clients this one (a window manager) put inside its own windows are given back before those go
+    private void restoreSaveSet() {
+        synchronized (saveSet) {
+            for (Window window : saveSet) {
+                if (xServer.windowManager.getWindow(window.id) != window) continue;
+                Window newParent = window.getParent();
+                for (Window ancestor = newParent; ancestor != null; ancestor = ancestor.getParent()) {
+                    if (ancestor.originClient == this) newParent = ancestor.getParent();
+                }
+                if (newParent != null && newParent != window.getParent()) {
+                    short[] localPoint = newParent.rootPointToLocal(window.getRootX(), window.getRootY());
+                    xServer.windowManager.reparentWindow(window, newParent, localPoint[0], localPoint[1], this);
+                }
+                xServer.windowManager.mapWindow(window, this);
+            }
+            saveSet.clear();
+        }
+    }
+
     public void freeResources() {
         try (XLock lock = xServer.lockAll()) {
+            xServer.grabManager.removeClient(this);
+            restoreSaveSet();
             while (!resources.isEmpty()) {
                 XResource resource = resources.remove(resources.size()-1);
                 if (resource instanceof Window) {
@@ -100,6 +134,7 @@ public class XClient extends ConnectedClient implements XResourceManager.OnResou
             xServer.graphicsContextManager.removeOnResourceLifecycleListener(this);
             xServer.cursorManager.removeOnResourceLifecycleListener(this);
             xServer.resourceIDs.free(resourceIDBase);
+            xServer.clients.remove(this);
         }
     }
 
@@ -152,7 +187,12 @@ public class XClient extends ConnectedClient implements XResourceManager.OnResou
 
     @Override
     public void onFreeResource(XResource resource) {
-        if (resource instanceof Window) eventListeners.remove(resource);
+        if (resource instanceof Window) {
+            eventListeners.remove(resource);
+            synchronized (saveSet) {
+                saveSet.remove(resource);
+            }
+        }
         resources.remove(resource);
     }
 

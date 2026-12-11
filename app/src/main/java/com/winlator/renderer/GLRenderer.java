@@ -20,16 +20,19 @@ import com.winlator.renderer.material.CursorMaterial;
 import com.winlator.renderer.material.ScreenMaterial;
 import com.winlator.renderer.material.WindowMaterial;
 import com.winlator.widget.XServerView;
+import com.winlator.xserver.Atom;
 import com.winlator.xserver.Cursor;
 import com.winlator.xserver.Decoration;
 import com.winlator.xserver.Drawable;
 import com.winlator.xserver.Pointer;
+import com.winlator.xserver.Property;
 import com.winlator.xserver.ScreenInfo;
 import com.winlator.xserver.Window;
 import com.winlator.xserver.WindowAttributes;
 import com.winlator.xserver.WindowManager;
 import com.winlator.xserver.XLock;
 import com.winlator.xserver.XServer;
+import com.winlator.xserver.extensions.ShapeExtension;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -50,6 +53,8 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
     public final ViewTransformation viewTransformation = new ViewTransformation();
     private final Drawable rootCursorDrawable;
     private final ArrayList<RenderableWindow> renderableWindows = new ArrayList<>();
+    private int opacityAtom;
+    private volatile boolean sceneClipped;
     private boolean forceWindowsFullscreen;
     private boolean fullscreen = false;
     private boolean toggleFullscreen = false;
@@ -189,7 +194,7 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
 
     @Override
     public void onUpdateWindowGeometry(final Window window, boolean resized) {
-        if (resized) {
+        if (resized || sceneClipped) {
             xServerView.queueEvent(this::updateScene);
         }
         else xServerView.queueEvent(() -> {
@@ -201,8 +206,35 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
     }
 
     @Override
+    public void onUpdateWindowShape(Window window) {
+        xServerView.queueEvent(this::updateScene);
+        xServerView.requestRender();
+    }
+
+    @Override
     public void onUpdateWindowAttributes(Window window, Bitmask mask) {
         if (mask.isSet(WindowAttributes.FLAG_CURSOR)) xServerView.requestRender();
+    }
+
+    @Override
+    public void onModifyWindowProperty(Window window, Property property) {
+        if (xServer.isLinuxDesktop() && property.name == getOpacityAtom()) {
+            xServerView.queueEvent(this::updateScene);
+            xServerView.requestRender();
+        }
+    }
+
+    private int getOpacityAtom() {
+        if (opacityAtom == 0) opacityAtom = Atom.getId("_NET_WM_WINDOW_OPACITY");
+        return opacityAtom;
+    }
+
+    // without a compositing manager, the X server applies the opacity windows ask for on the Linux desktop;
+    // a window without one has its parent's, as the window manager copies a client's onto its frame
+    private float getWindowOpacity(Window window, float parentOpacity) {
+        if (!xServer.isLinuxDesktop()) return 1.0f;
+        Property property = window.getProperty(getOpacityAtom());
+        return property != null && property.data.capacity() >= 4 ? (property.getInt(0) & 0xffffffffL) / (float)0xffffffffL : parentOpacity;
     }
 
     @Override
@@ -230,42 +262,68 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
         }
     }
 
-    private void renderWindowDrawable(Drawable drawable, int x, int y, boolean transparent, FullscreenTransformation fullscreenTransformation) {
+    private void renderWindowDrawable(Drawable drawable, int x, int y, boolean transparent, float opacity, FullscreenTransformation fullscreenTransformation, int[][] visibleRects) {
         synchronized (drawable.renderLock) {
             Texture texture = drawable.getTexture();
             texture.updateFromDrawable();
 
-            if (fullscreenTransformation != null) {
-                XForm.set(tmpXForm1, fullscreenTransformation.x, fullscreenTransformation.y, fullscreenTransformation.width, fullscreenTransformation.height);
-            }
-            else XForm.set(tmpXForm1, x, y, drawable.width, drawable.height);
-
-            XForm.multiply(tmpXForm1, tmpXForm1, tmpXForm2);
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture.getTextureId());
             windowMaterial.setUniformInt(windowMaterial.uniforms.texture, 0);
             windowMaterial.setUniformFloat(windowMaterial.uniforms.noAlpha, !transparent ? 1.0f : 0.0f);
-            windowMaterial.setUniformFloatArray(windowMaterial.uniforms.xform, tmpXForm1);
+            windowMaterial.setUniformFloat(windowMaterial.uniforms.opacity, opacity);
             windowMaterial.setUniformBool(windowMaterial.uniforms.flipY, texture.isFlipY());
 
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, quadVertices.count());
+            if (fullscreenTransformation != null) {
+                XForm.set(tmpXForm1, fullscreenTransformation.x, fullscreenTransformation.y, fullscreenTransformation.width, fullscreenTransformation.height);
+                renderQuad();
+            }
+            else if (visibleRects != null) {
+                for (int[] rect : visibleRects) {
+                    int x1 = Math.max(rect[0], 0);
+                    int y1 = Math.max(rect[1], 0);
+                    int x2 = Math.min(rect[2], drawable.width);
+                    int y2 = Math.min(rect[3], drawable.height);
+                    if (x1 >= x2 || y1 >= y2) continue;
+
+                    XForm.set(tmpXForm1, x + x1, y + y1, x2 - x1, y2 - y1);
+                    windowMaterial.setUniformVec4(windowMaterial.uniforms.uvRect, (float)x1 / drawable.width, (float)y1 / drawable.height, (float)(x2 - x1) / drawable.width, (float)(y2 - y1) / drawable.height);
+                    renderQuad();
+                }
+                windowMaterial.setUniformVec4(windowMaterial.uniforms.uvRect, 0, 0, 1, 1);
+            }
+            else {
+                XForm.set(tmpXForm1, x, y, drawable.width, drawable.height);
+                renderQuad();
+            }
+
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0);
         }
+    }
+
+    private void renderQuad() {
+        XForm.multiply(tmpXForm1, tmpXForm1, tmpXForm2);
+        windowMaterial.setUniformFloatArray(windowMaterial.uniforms.xform, tmpXForm1);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, quadVertices.count());
     }
 
     private void renderWindows() {
         windowMaterial.use();
         windowMaterial.setUniformVec2(windowMaterial.uniforms.viewSize, xServer.screenInfo.width, xServer.screenInfo.height);
+        windowMaterial.setUniformVec4(windowMaterial.uniforms.uvRect, 0, 0, 1, 1);
         quadVertices.bind(windowMaterial.programId);
+        // window contents with an alpha channel are premultiplied (X ARGB visuals, UpdateLayeredWindow)
+        GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA);
 
         try (XLock lock = xServer.lock(XServer.Lockable.DRAWABLE_MANAGER)) {
             for (RenderableWindow window : renderableWindows) {
                 if (!window.content.isOffscreenStorage()) {
-                    renderWindowDrawable(window.content, window.rootX, window.rootY, window.transparent, window.fullscreenTransformation);
+                    renderWindowDrawable(window.content, window.rootX, window.rootY, window.transparent, window.opacity, window.fullscreenTransformation, window.visibleRects);
                 }
             }
         }
 
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA);
         quadVertices.disable();
     }
 
@@ -305,15 +363,35 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
     private void updateScene() {
         try (XLock lock = xServer.lock(XServer.Lockable.WINDOW_MANAGER, XServer.Lockable.DRAWABLE_MANAGER)) {
             renderableWindows.clear();
-            collectRenderableWindows(xServer.windowManager.rootWindow, xServer.windowManager.rootWindow.getX(), xServer.windowManager.rootWindow.getY());
+            sceneClipped = false;
+            collectRenderableWindows(xServer.windowManager.rootWindow, xServer.windowManager.rootWindow.getX(), xServer.windowManager.rootWindow.getY(), null, 1.0f);
         }
     }
 
-    private void collectRenderableWindows(Window window, int x, int y) {
+    // a window manager frame around a layered window would otherwise show through the window's translucent pixels
+    private static boolean isCoveredByLayeredChild(Window window) {
+        if (window.getChildCount() != 1) return false;
+        Window child = window.getChildren().get(0);
+        if (!child.attributes.isMapped() || child.getX() != 0 || child.getY() != 0 || child.getBorderWidth() != 0 ||
+            child.getWidth() != window.getWidth() || child.getHeight() != window.getHeight()) return false;
+        return child.isLayered() || isCoveredByLayeredChild(child);
+    }
+
+    // CLIP is what the shapes of the window's ancestors leave visible, in root coordinates
+    private void collectRenderableWindows(Window window, int x, int y, ArrayList<int[]> clip, float opacity) {
         if (!window.isRenderable()) return;
-        if (window != xServer.windowManager.rootWindow && window.attributes.isViewable()) {
+        opacity = getWindowOpacity(window, opacity);
+        ArrayList<int[]> shape = ShapeExtension.getShape(window, ShapeExtension.KIND_BOUNDING);
+        if (shape != null) {
+            shape = ShapeExtension.offset(shape, x, y);
+            clip = clip != null ? ShapeExtension.intersect(clip, shape) : shape;
+            sceneClipped = true;
+        }
+        int[][] visibleRects = clip != null ? ShapeExtension.offset(clip, -x, -y).toArray(new int[0][]) : null;
+
+        if (window != xServer.windowManager.rootWindow && window.attributes.isViewable() && !isCoveredByLayeredChild(window)) {
             Window parent = window.getParent();
-            boolean transparent = window.attributes.isTransparent() || parent.attributes.isTransparent() || parent.isLayered() || window.isLayered();
+            boolean transparent = window.attributes.isTransparent() || parent.attributes.isTransparent() || parent.isLayered() || window.isLayered() || opacity < 1.0f;
 
             if (forceWindowsFullscreen) {
                 short width = window.getWidth();
@@ -337,13 +415,13 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
                 }
                 else window.setFullscreenTransformation(null);
 
-                renderableWindows.add(new RenderableWindow(window.getContent(), x, y, transparent, fullscreenTransformation));
+                renderableWindows.add(new RenderableWindow(window.getContent(), x, y, transparent, opacity, fullscreenTransformation, visibleRects));
             }
-            else renderableWindows.add(new RenderableWindow(window.getContent(), x, y, transparent, null));
+            else renderableWindows.add(new RenderableWindow(window.getContent(), x, y, transparent, opacity, null, visibleRects));
         }
 
         for (Window child : window.getChildren()) {
-            collectRenderableWindows(child, child.getX() + x, child.getY() + y);
+            collectRenderableWindows(child, child.getX() + x, child.getY() + y, clip, opacity);
         }
     }
 

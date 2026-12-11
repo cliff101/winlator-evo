@@ -59,6 +59,10 @@ public class WindowAttributes {
         return bitGravity;
     }
 
+    public void setCursor(Cursor cursor) {
+        this.cursor = cursor;
+    }
+
     public Cursor getCursor() {
         Window parent = window.getParent();
         return cursor == null && parent != null ? parent.attributes.getCursor() : cursor;

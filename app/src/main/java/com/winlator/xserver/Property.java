@@ -47,13 +47,11 @@ public class Property {
     }
 
     public void prepend(byte[] values) {
-        cachedString = null;
-        replace(ArrayUtils.concat(values, this.data.array()));
+        if (values != null) replace(ArrayUtils.concat(values, this.data.array()));
     }
 
     public void append(byte[] values) {
-        cachedString = null;
-        replace(ArrayUtils.concat(this.data.array(), values));
+        if (values != null) replace(ArrayUtils.concat(this.data.array(), values));
     }
 
     @NonNull

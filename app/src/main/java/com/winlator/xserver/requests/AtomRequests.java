@@ -18,8 +18,7 @@ public abstract class AtomRequests {
         short length = inputStream.readShort();
         inputStream.skip(2);
         String name = inputStream.readString8(length);
-        int id = onlyIfExists ? Atom.getId(name) : Atom.internAtom(name);
-        if (id < 0) throw new BadAtom(id);
+        int id = onlyIfExists ? Math.max(Atom.getId(name), 0) : Atom.internAtom(name);
 
         try (XStreamLock lock = outputStream.lock()) {
             outputStream.writeByte(RESPONSE_CODE_SUCCESS);
@@ -33,7 +32,7 @@ public abstract class AtomRequests {
 
     public static void getAtomName(XClient client, XInputStream inputStream, XOutputStream outputStream) throws IOException, XRequestError {
         int id = inputStream.readInt();
-        if (id < 0) throw new BadAtom(id);
+        if (!Atom.isValid(id)) throw new BadAtom(id);
 
         String name = Atom.getName(id);
         int length = name.length();

@@ -14,6 +14,7 @@ import com.winlator.xserver.Window;
 import com.winlator.xserver.WindowAttributes;
 import com.winlator.xserver.WindowManager;
 import com.winlator.xserver.XClient;
+import com.winlator.xserver.XServer;
 import com.winlator.xserver.errors.BadAccess;
 import com.winlator.xserver.errors.BadDrawable;
 import com.winlator.xserver.errors.BadIdChoice;
@@ -119,6 +120,15 @@ public abstract class WindowRequests {
         for (Window child : window.getChildren()) client.xServer.windowManager.destroyWindow(child.id);
     }
 
+    public static void changeSaveSet(XClient client, XInputStream inputStream, XOutputStream outputStream) throws XRequestError {
+        boolean insert = client.getRequestData() == 0;
+        int windowId = inputStream.readInt();
+        Window window = client.xServer.windowManager.getWindow(windowId);
+        if (window == null) throw new BadWindow(windowId);
+        if (window.originClient == client) throw new BadMatch();
+        client.changeSaveSet(window, insert);
+    }
+
     public static void reparentWindow(XClient client, XInputStream inputStream, XOutputStream outputStream) throws XRequestError {
         int windowId = inputStream.readInt();
         int parentId = inputStream.readInt();
@@ -131,21 +141,21 @@ public abstract class WindowRequests {
         Window parent = client.xServer.windowManager.getWindow(parentId);
         if (parent == null) throw new BadWindow(parentId);
 
-        client.xServer.windowManager.reparentWindow(window, parent, x, y);
+        client.xServer.windowManager.reparentWindow(window, parent, x, y, client);
     }
 
     public static void mapWindow(XClient client, XInputStream inputStream, XOutputStream outputStream) throws XRequestError {
         int windowId = inputStream.readInt();
         Window window = client.xServer.windowManager.getWindow(windowId);
         if (window == null) throw new BadWindow(windowId);
-        client.xServer.windowManager.mapWindow(window);
+        client.xServer.windowManager.mapWindow(window, client);
     }
 
     public static void mapSubWindows(XClient client, XInputStream inputStream, XOutputStream outputStream) throws XRequestError {
         int windowId = inputStream.readInt();
         Window window = client.xServer.windowManager.getWindow(windowId);
         if (window == null) throw new BadWindow(windowId);
-        client.xServer.windowManager.mapSubWindows(window);
+        client.xServer.windowManager.mapSubWindows(window, client);
     }
 
     public static void unmapWindow(XClient client, XInputStream inputStream, XOutputStream outputStream) throws XRequestError {
@@ -188,6 +198,23 @@ public abstract class WindowRequests {
         window.removeProperty(inputStream.readInt());
     }
 
+    public static void listProperties(XClient client, XInputStream inputStream, XOutputStream outputStream) throws IOException, XRequestError {
+        int windowId = inputStream.readInt();
+        Window window = client.xServer.windowManager.getWindow(windowId);
+        if (window == null) throw new BadWindow(windowId);
+
+        int[] names = window.getPropertyNames();
+        try (XStreamLock lock = outputStream.lock()) {
+            outputStream.writeByte(RESPONSE_CODE_SUCCESS);
+            outputStream.writeByte((byte)0);
+            outputStream.writeShort(client.getSequenceNumber());
+            outputStream.writeInt(names.length);
+            outputStream.writeShort((short)names.length);
+            outputStream.writePad(22);
+            for (int name : names) outputStream.writeInt(name);
+        }
+    }
+
     public static void getProperty(XClient client, XInputStream inputStream, XOutputStream outputStream) throws IOException, XRequestError {
         boolean delete = client.getRequestData() == 1;
         short sequenceNumber = client.getSequenceNumber();
@@ -225,9 +252,11 @@ public abstract class WindowRequests {
             }
             else {
                 byte[] data = property.data.array();
-                int offset = longOffset * 4;
-                int length = Math.min(data.length - offset, longLength * 4);
-                if (length < 0) throw new BadValue(longOffset);
+                // both are unsigned: Xlib asks for ~0 to read the whole property
+                long start = Integer.toUnsignedLong(longOffset) * 4;
+                if (start > data.length) throw new BadValue(longOffset);
+                int offset = (int)start;
+                int length = (int)Math.min(data.length - offset, Integer.toUnsignedLong(longLength) * 4);
                 bytesAfter = data.length - (offset + length);
 
                 outputStream.writeByte(RESPONSE_CODE_SUCCESS);
@@ -269,7 +298,7 @@ public abstract class WindowRequests {
 
         try (XStreamLock lock = outputStream.lock()) {
             outputStream.writeByte(RESPONSE_CODE_SUCCESS);
-            outputStream.writeByte((byte)(!client.xServer.isRelativeMouseMovement() ? 1 : 0));
+            outputStream.writeByte((byte)(!client.xServer.isRelativeMouseMovementThroughWine() ? 1 : 0));
             outputStream.writeShort(client.getSequenceNumber());
             outputStream.writeInt(0);
             outputStream.writeInt(client.xServer.windowManager.rootWindow.id);
@@ -312,7 +341,7 @@ public abstract class WindowRequests {
     }
 
     public static void warpPointer(XClient client, XInputStream inputStream, XOutputStream outputStream) throws IOException, XRequestError {
-        if (client.xServer.isRelativeMouseMovement()) {
+        if (client.xServer.isRelativeMouseMovementThroughWine()) {
             client.skipRequest();
             return;
         }
@@ -325,24 +354,27 @@ public abstract class WindowRequests {
         short srcHeight = inputStream.readShort();
         short dstX = inputStream.readShort();
         short dstY = inputStream.readShort();
+        warpPointer(client.xServer, srcWindow, dstWindow, srcX, srcY, srcWidth, srcHeight, dstX, dstY);
+    }
 
+    public static void warpPointer(XServer xServer, Window srcWindow, Window dstWindow, short srcX, short srcY, short srcWidth, short srcHeight, short dstX, short dstY) {
         if (srcWindow != null) {
             if (srcWidth == 0) srcWidth = (short)(srcWindow.getWidth() - srcX);
             if (srcHeight == 0) srcHeight = (short)(srcWindow.getHeight() - srcY);
 
-            short[] localPoint = srcWindow.rootPointToLocal(client.xServer.pointer.getX(), client.xServer.pointer.getY());
+            short[] localPoint = srcWindow.rootPointToLocal(xServer.pointer.getX(), xServer.pointer.getY());
             boolean isContained = localPoint[0] >= srcX && localPoint[1] >= srcY && localPoint[0] < (srcX + srcWidth) && localPoint[1] < (srcY + srcHeight);
             if (!isContained) return;
         }
 
         if (dstWindow == null) {
-            client.xServer.pointer.setX(client.xServer.pointer.getX() + dstX);
-            client.xServer.pointer.setY(client.xServer.pointer.getY() + dstY);
+            xServer.pointer.setX(xServer.pointer.getX() + dstX);
+            xServer.pointer.setY(xServer.pointer.getY() + dstY);
         }
         else {
             short[] localPoint = dstWindow.localPointToRoot(dstX, dstY);
-            client.xServer.pointer.setX(localPoint[0]);
-            client.xServer.pointer.setY(localPoint[1]);
+            xServer.pointer.setX(localPoint[0]);
+            xServer.pointer.setY(localPoint[1]);
         }
     }
 
@@ -351,19 +383,16 @@ public abstract class WindowRequests {
         int windowId = inputStream.readInt();
         inputStream.skip(4);
 
-        switch (focusRevertTo) {
-            case NONE:
-                client.xServer.windowManager.setFocus(null, focusRevertTo);
-                break;
-            case POINTER_ROOT:
-                client.xServer.windowManager.setFocus(client.xServer.windowManager.rootWindow, focusRevertTo);
-                break;
-            case PARENT:
-                Window window = client.xServer.windowManager.getWindow(windowId);
-                if (window == null) throw new BadWindow(windowId);
-                client.xServer.windowManager.setFocus(window, focusRevertTo);
-                break;
+        // the focus is None (0), PointerRoot (1) or a window; revert-to only says where it goes when that window is unmapped
+        Window window = null;
+        if (windowId == 1) {
+            window = client.xServer.windowManager.rootWindow;
         }
+        else if (windowId != 0) {
+            window = client.xServer.windowManager.getWindow(windowId);
+            if (window == null) throw new BadWindow(windowId);
+        }
+        client.xServer.windowManager.setFocus(window, focusRevertTo);
     }
 
     public static void getInputFocus(XClient client, XInputStream inputStream, XOutputStream outputStream) throws IOException, XRequestError {
@@ -385,28 +414,28 @@ public abstract class WindowRequests {
         if (window == null) throw new BadWindow(windowId);
         Bitmask valueMask = new Bitmask(inputStream.readShort());
         inputStream.skip(2);
-        if (!valueMask.isEmpty()) client.xServer.windowManager.configureWindow(window, valueMask, inputStream);
+        if (!valueMask.isEmpty()) client.xServer.windowManager.configureWindow(window, valueMask, inputStream, client);
     }
 
     public static void getGeometry(XClient client, XInputStream inputStream, XOutputStream outputStream) throws IOException, XRequestError {
         int drawableId = inputStream.readInt();
         Drawable drawable =  client.xServer.drawableManager.getDrawable(drawableId);
-        if (drawable == null) throw new BadDrawable(drawableId);
         Window window = client.xServer.windowManager.getWindow(drawableId);
+        if (drawable == null && window == null) throw new BadDrawable(drawableId);
         short x = window != null ? window.getX() : 0;
         short y = window != null ? window.getY() : 0;
         short borderWidth = window != null ? window.getBorderWidth() : 0;
 
         try (XStreamLock lock = outputStream.lock()) {
             outputStream.writeByte(RESPONSE_CODE_SUCCESS);
-            outputStream.writeByte(drawable.visual.depth);
+            outputStream.writeByte(drawable != null ? drawable.visual.depth : 0);
             outputStream.writeShort(client.getSequenceNumber());
             outputStream.writeInt(0);
             outputStream.writeInt(client.xServer.windowManager.rootWindow.id);
             outputStream.writeShort(x);
             outputStream.writeShort(y);
-            outputStream.writeShort(drawable.width);
-            outputStream.writeShort(drawable.height);
+            outputStream.writeShort(drawable != null ? drawable.width : window.getWidth());
+            outputStream.writeShort(drawable != null ? drawable.height : window.getHeight());
             outputStream.writeShort(borderWidth);
             outputStream.writePad(10);
         }
@@ -451,7 +480,11 @@ public abstract class WindowRequests {
         Event event = new RawEvent(data);
 
         if (eventMask.isEmpty()) {
-            destination.originClient.sendEvent(event);
+            // a window of the server itself gets the event through its own listener
+            if (destination.originClient != null) {
+                destination.originClient.sendEvent(event);
+            }
+            else destination.sendEvent(event);
         }
         else destination.sendEvent(eventMask, event);
     }

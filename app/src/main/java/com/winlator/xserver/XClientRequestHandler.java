@@ -192,6 +192,9 @@ public class XClientRequestHandler implements RequestHandler {
                             WindowRequests.destroySubWindows(client, inputStream, outputStream);
                         }
                         break;
+                    case ClientOpcodes.CHANGE_SAVE_SET:
+                        WindowRequests.changeSaveSet(client, inputStream, outputStream);
+                        break;
                     case ClientOpcodes.REPARENT_WINDOW:
                         try (XLock lock = client.xServer.lock(XServer.Lockable.WINDOW_MANAGER)) {
                             WindowRequests.reparentWindow(client, inputStream, outputStream);
@@ -248,6 +251,11 @@ public class XClientRequestHandler implements RequestHandler {
                             WindowRequests.getProperty(client, inputStream, outputStream);
                         }
                         break;
+                    case ClientOpcodes.LIST_PROPERTIES:
+                        try (XLock lock = client.xServer.lock(XServer.Lockable.WINDOW_MANAGER)) {
+                            WindowRequests.listProperties(client, inputStream, outputStream);
+                        }
+                        break;
                     case ClientOpcodes.SET_SELECTION_OWNER:
                         try (XLock lock = client.xServer.lock(XServer.Lockable.WINDOW_MANAGER)) {
                             SelectionRequests.setSelectionOwner(client, inputStream, outputStream);
@@ -256,6 +264,11 @@ public class XClientRequestHandler implements RequestHandler {
                     case ClientOpcodes.GET_SELECTION_OWNER:
                         try (XLock lock = client.xServer.lock(XServer.Lockable.WINDOW_MANAGER)) {
                             SelectionRequests.getSelectionOwner(client, inputStream, outputStream);
+                        }
+                        break;
+                    case ClientOpcodes.CONVERT_SELECTION:
+                        try (XLock lock = client.xServer.lock(XServer.Lockable.WINDOW_MANAGER)) {
+                            SelectionRequests.convertSelection(client, inputStream, outputStream);
                         }
                         break;
                     case ClientOpcodes.SEND_EVENT:
@@ -272,6 +285,45 @@ public class XClientRequestHandler implements RequestHandler {
                         try (XLock lock = client.xServer.lock(XServer.Lockable.WINDOW_MANAGER, XServer.Lockable.INPUT_DEVICE)) {
                             GrabRequests.ungrabPointer(client, inputStream, outputStream);
                         }
+                        break;
+                    case ClientOpcodes.GRAB_KEYBOARD:
+                        try (XLock lock = client.xServer.lock(XServer.Lockable.WINDOW_MANAGER, XServer.Lockable.INPUT_DEVICE)) {
+                            GrabRequests.grabKeyboard(client, inputStream, outputStream);
+                        }
+                        break;
+                    case ClientOpcodes.UNGRAB_KEYBOARD:
+                        try (XLock lock = client.xServer.lock(XServer.Lockable.WINDOW_MANAGER, XServer.Lockable.INPUT_DEVICE)) {
+                            GrabRequests.ungrabKeyboard(client, inputStream, outputStream);
+                        }
+                        break;
+                    case ClientOpcodes.GRAB_KEY:
+                        try (XLock lock = client.xServer.lock(XServer.Lockable.WINDOW_MANAGER, XServer.Lockable.INPUT_DEVICE)) {
+                            GrabRequests.grabKey(client, inputStream, outputStream);
+                        }
+                        break;
+                    case ClientOpcodes.UNGRAB_KEY:
+                        try (XLock lock = client.xServer.lock(XServer.Lockable.WINDOW_MANAGER, XServer.Lockable.INPUT_DEVICE)) {
+                            GrabRequests.ungrabKey(client, inputStream, outputStream);
+                        }
+                        break;
+                    case ClientOpcodes.GRAB_BUTTON:
+                        try (XLock lock = client.xServer.lock(XServer.Lockable.WINDOW_MANAGER, XServer.Lockable.INPUT_DEVICE)) {
+                            GrabRequests.grabButton(client, inputStream, outputStream);
+                        }
+                        break;
+                    case ClientOpcodes.UNGRAB_BUTTON:
+                        try (XLock lock = client.xServer.lock(XServer.Lockable.WINDOW_MANAGER, XServer.Lockable.INPUT_DEVICE)) {
+                            GrabRequests.ungrabButton(client, inputStream, outputStream);
+                        }
+                        break;
+                    case ClientOpcodes.ALLOW_EVENTS:
+                        try (XLock lock = client.xServer.lock(XServer.Lockable.WINDOW_MANAGER, XServer.Lockable.INPUT_DEVICE)) {
+                            GrabRequests.allowEvents(client, inputStream, outputStream);
+                        }
+                        break;
+                    case ClientOpcodes.GRAB_SERVER:
+                    case ClientOpcodes.UNGRAB_SERVER:
+                        client.skipRequest();
                         break;
                     case ClientOpcodes.QUERY_POINTER:
                         try (XLock lock = client.xServer.lock(XServer.Lockable.WINDOW_MANAGER, XServer.Lockable.INPUT_DEVICE)) {
@@ -298,8 +350,16 @@ public class XClientRequestHandler implements RequestHandler {
                             WindowRequests.getInputFocus(client, inputStream, outputStream);
                         }
                         break;
+                    case ClientOpcodes.QUERY_KEYMAP:
+                        try (XLock lock = client.xServer.lock(XServer.Lockable.INPUT_DEVICE)) {
+                            KeyboardRequests.queryKeymap(client, inputStream, outputStream);
+                        }
+                        break;
                     case ClientOpcodes.OPEN_FONT:
                         FontRequests.openFont(client, inputStream, outputStream);
+                        break;
+                    case ClientOpcodes.CLOSE_FONT:
+                        client.skipRequest();
                         break;
                     case ClientOpcodes.LIST_FONTS:
                         FontRequests.listFonts(client, inputStream, outputStream);
@@ -392,6 +452,9 @@ public class XClientRequestHandler implements RequestHandler {
                         break;
                     case ClientOpcodes.QUERY_EXTENSION:
                         ExtensionRequests.queryExtension(client, inputStream, outputStream);
+                        break;
+                    case ClientOpcodes.LIST_EXTENSIONS:
+                        ExtensionRequests.listExtensions(client, inputStream, outputStream);
                         break;
                     case ClientOpcodes.GET_KEYBOARD_MAPPING:
                         try (XLock lock = client.xServer.lock(XServer.Lockable.INPUT_DEVICE)) {

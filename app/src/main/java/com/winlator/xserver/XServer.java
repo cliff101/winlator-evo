@@ -3,21 +3,35 @@ package com.winlator.xserver;
 import com.winlator.XServerDisplayActivity;
 import com.winlator.contentdialog.DebugDialog;
 import com.winlator.core.CursorLocker;
+import com.winlator.math.Mathf;
 import com.winlator.renderer.GLRenderer;
 import com.winlator.winhandler.WinHandler;
 import com.winlator.xserver.extensions.BigReqExtension;
+import com.winlator.xserver.extensions.DamageExtension;
 import com.winlator.xserver.extensions.DRI3Extension;
 import com.winlator.xserver.extensions.Extension;
 import com.winlator.xserver.extensions.GLXExtension;
 import com.winlator.xserver.extensions.GenericEventExtension;
 import com.winlator.xserver.extensions.MITSHMExtension;
 import com.winlator.xserver.extensions.PresentExtension;
+import com.winlator.xserver.extensions.RandRExtension;
+import com.winlator.xserver.extensions.RenderExtension;
+import com.winlator.xserver.extensions.ShapeExtension;
 import com.winlator.xserver.extensions.SyncExtension;
 import com.winlator.xserver.extensions.XComposite;
+import com.winlator.xserver.extensions.XFixesExtension;
 import com.winlator.xserver.extensions.XInputExtension;
+import com.winlator.xserver.extensions.RecordExtension;
+import com.winlator.xserver.extensions.XResExtension;
+import com.winlator.xserver.extensions.XTestExtension;
+import com.winlator.xserver.extensions.XkbExtension;
 
 import java.nio.charset.Charset;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.locks.ReentrantLock;
 
 public class XServer {
@@ -31,6 +45,7 @@ public class XServer {
     public final ScreenInfo screenInfo;
     public final PixmapManager pixmapManager;
     public final ResourceIDs resourceIDs = new ResourceIDs(128);
+    public final List<XClient> clients = new CopyOnWriteArrayList<>();
     public final GraphicsContextManager graphicsContextManager = new GraphicsContextManager();
     public final SelectionManager selectionManager;
     public final DrawableManager drawableManager;
@@ -46,9 +61,16 @@ public class XServer {
     private WinHandler winHandler;
     private final EnumMap<Lockable, ReentrantLock> locks = new EnumMap<>(Lockable.class);
     private boolean relativeMouseMovement = false;
+    private Runnable onPointerCaptureChangedListener;
+    private final boolean linuxDesktop;
 
     public XServer(XServerDisplayActivity activity, ScreenInfo screenInfo) {
+        this(activity, screenInfo, false);
+    }
+
+    public XServer(XServerDisplayActivity activity, ScreenInfo screenInfo, boolean linuxDesktop) {
         this.activity = activity;
+        this.linuxDesktop = linuxDesktop;
         this.screenInfo = screenInfo;
         cursorLocker = ENABLE_CURSOR_LOCKER ? new CursorLocker(this) : null;
         for (Lockable lockable : Lockable.values()) locks.put(lockable, new ReentrantLock());
@@ -61,17 +83,47 @@ public class XServer {
         inputDeviceManager = new InputDeviceManager(this);
         grabManager = new GrabManager(this);
 
-        DesktopHelper.attachTo(this);
-        extensions = setupExtensions();
+        // a Linux desktop has its own window manager to focus and raise windows
+        if (!linuxDesktop) DesktopHelper.attachTo(this);
+        // Linux programs take Meta_L for the Meta modifier, not for Alt as Wine does
+        if (linuxDesktop) {
+            keyboard.setKeysyms(XKeycode.KEY_ALT_L.id, 65513, 0);
+            keyboard.setKeysyms(XKeycode.KEY_ALT_R.id, 65514, 0);
+        }
+        extensions = setupExtensions(linuxDesktop);
     }
 
     public boolean isRelativeMouseMovement() {
         return relativeMouseMovement;
     }
 
+    public boolean isLinuxDesktop() {
+        return linuxDesktop;
+    }
+
+    // a Linux desktop gets relative movement as XInput raw motion, Windows containers through winhandler
+    public boolean isRelativeMouseMovementThroughWine() {
+        return relativeMouseMovement && !linuxDesktop;
+    }
+
     public void setRelativeMouseMovement(boolean relativeMouseMovement) {
         if (cursorLocker != null) cursorLocker.setEnabled(!relativeMouseMovement);
         this.relativeMouseMovement = relativeMouseMovement;
+        onPointerCaptureChanged();
+    }
+
+    // a Linux desktop follows the mouse as an ordinary window does, until a program confines the pointer or movement is relative
+    public boolean needsPointerCapture() {
+        return !linuxDesktop || relativeMouseMovement || grabManager.getConfineTo() != null;
+    }
+
+    public void setOnPointerCaptureChangedListener(Runnable onPointerCaptureChangedListener) {
+        this.onPointerCaptureChangedListener = onPointerCaptureChangedListener;
+    }
+
+    public void onPointerCaptureChanged() {
+        Runnable listener = onPointerCaptureChangedListener;
+        if (listener != null) listener.run();
     }
 
     public GLRenderer getRenderer() {
@@ -140,25 +192,45 @@ public class XServer {
         return new MultiXLock(Lockable.values());
     }
 
+    public Extension[] getExtensions() {
+        return extensions;
+    }
+
     public Extension getExtensionByName(String name) {
         for (Extension extension : extensions) if (extension.getName().equals(name)) return extension;
         return null;
     }
 
     public void injectPointerMove(int x, int y) {
+        injectPointerMove(x, y, 0, 0);
+    }
+
+    public void injectPointerMove(int x, int y, int rawDx, int rawDy) {
         try (XLock lock = lock(Lockable.WINDOW_MANAGER, Lockable.INPUT_DEVICE)) {
-            pointer.setPosition(x, y);
+            movePointer(x, y);
+
+            XInputExtension xInputExtension = getExtension(XInputExtension.class);
+            if (xInputExtension != null && (rawDx != 0 || rawDy != 0)) xInputExtension.sendRawMotion(rawDx, rawDy);
         }
     }
 
     public void injectPointerMoveDelta(int dx, int dy) {
         try (XLock lock = lock(Lockable.WINDOW_MANAGER, Lockable.INPUT_DEVICE)) {
-            pointer.setPosition(pointer.getX() + dx, pointer.getY() + dy);
+            movePointer(pointer.getX() + dx, pointer.getY() + dy);
             if (cursorLocker == null) pointer.clampPosition();
 
             XInputExtension xInputExtension = getExtension(XInputExtension.class);
             if (xInputExtension != null) xInputExtension.sendRawMotion(dx, dy);
         }
+    }
+
+    public void movePointer(int x, int y) {
+        Window confineTo = grabManager.getConfineTo();
+        if (confineTo != null) {
+            x = Mathf.clamp(x, confineTo.getRootX(), confineTo.getRootX() + confineTo.getWidth() - 1);
+            y = Mathf.clamp(y, confineTo.getRootY(), confineTo.getRootY() + confineTo.getHeight() - 1);
+        }
+        pointer.setPosition(x, y);
     }
 
     public void injectPointerButtonPress(Pointer.Button buttonCode) {
@@ -186,18 +258,27 @@ public class XServer {
     public void injectKeyPress(XKeycode xKeycode, int keysym) {
         try (XLock lock = lock(Lockable.WINDOW_MANAGER, Lockable.INPUT_DEVICE)) {
             keyboard.setKeyPress(xKeycode.id, keysym);
+            sendRawKeyState(xKeycode.id, true);
         }
     }
 
     public void injectKeyRelease(XKeycode xKeycode) {
         try (XLock lock = lock(Lockable.WINDOW_MANAGER, Lockable.INPUT_DEVICE)) {
             keyboard.setKeyRelease(xKeycode.id);
+            sendRawKeyState(xKeycode.id, false);
         }
     }
 
-    private Extension[] setupExtensions() {
+    // window managers see modifier-only shortcuts (Meta alone opens the launcher) through raw key events
+    private void sendRawKeyState(byte keycode, boolean pressed) {
+        XInputExtension xInputExtension = linuxDesktop ? getExtension(XInputExtension.class) : null;
+        if (xInputExtension != null) xInputExtension.sendRawKeyState(keycode & 0xff, pressed);
+    }
+
+    // Wine would use these partial implementations of RENDER and RANDR instead of its own fallbacks
+    private Extension[] setupExtensions(boolean linuxDesktop) {
         byte opcode = Extension.START_MAJOR_OPCODE;
-        Extension[] extensions = new Extension[]{
+        ArrayList<Extension> extensions = new ArrayList<>(Arrays.asList(
             new BigReqExtension(this, opcode--),
             new MITSHMExtension(this, opcode--),
             new DRI3Extension(this, opcode--),
@@ -207,7 +288,19 @@ public class XServer {
             new GLXExtension(this, opcode--),
             new GenericEventExtension(this, opcode--),
             new XInputExtension(this, opcode--)
-        };
+        ));
+
+        if (linuxDesktop) {
+            extensions.add(new XFixesExtension(this, opcode--));
+            extensions.add(new RenderExtension(this, opcode--));
+            extensions.add(new ShapeExtension(this, opcode--));
+            extensions.add(new RandRExtension(this, opcode--));
+            extensions.add(new DamageExtension(this, opcode--));
+            extensions.add(new XkbExtension(this, opcode--));
+            extensions.add(new XResExtension(this, opcode--));
+            extensions.add(new XTestExtension(this, opcode--));
+            extensions.add(new RecordExtension(this, opcode--));
+        }
 
         short nextEventId = 64;
         short nextErrorId = 128;
@@ -223,12 +316,12 @@ public class XServer {
                 nextErrorId += errorCount;
             }
         }
-        return extensions;
+        return extensions.toArray(new Extension[0]);
     }
 
     public <T extends Extension> T getExtension(byte opcode) {
         int index = Extension.START_MAJOR_OPCODE - opcode;
-        return (T)extensions[index];
+        return index >= 0 && index < extensions.length ? (T)extensions[index] : null;
     }
 
     public <T extends Extension> T getExtension(Class<T> extensionClass) {

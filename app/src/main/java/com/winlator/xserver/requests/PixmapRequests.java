@@ -7,6 +7,7 @@ import com.winlator.xserver.Pixmap;
 import com.winlator.xserver.XClient;
 import com.winlator.xserver.errors.BadDrawable;
 import com.winlator.xserver.errors.BadIdChoice;
+import com.winlator.xserver.errors.BadValue;
 import com.winlator.xserver.errors.XRequestError;
 
 public abstract class PixmapRequests {
@@ -21,6 +22,7 @@ public abstract class PixmapRequests {
 
         Drawable drawable = client.xServer.drawableManager.getDrawable(drawableId);
         if (drawable == null) throw new BadDrawable(drawableId);
+        if (client.xServer.pixmapManager.getVisualForDepth(depth) == null) throw new BadValue(depth);
 
         Drawable backingStore = client.xServer.drawableManager.createDrawable(pixmapId, width, height, depth);
         if (backingStore == null) throw new BadIdChoice(pixmapId);

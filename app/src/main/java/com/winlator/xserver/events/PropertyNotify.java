@@ -20,6 +20,14 @@ public class PropertyNotify extends Event {
         this.deleted = deleted;
     }
 
+    public int getAtom() {
+        return atom;
+    }
+
+    public boolean isDeleted() {
+        return deleted;
+    }
+
     @Override
     public void send(short sequenceNumber, XOutputStream outputStream) throws IOException {
         try (XStreamLock lock = outputStream.lock()) {

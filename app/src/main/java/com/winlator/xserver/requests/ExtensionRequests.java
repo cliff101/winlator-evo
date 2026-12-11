@@ -12,6 +12,29 @@ import com.winlator.xserver.extensions.Extension;
 import java.io.IOException;
 
 public abstract class ExtensionRequests {
+    public static void listExtensions(XClient client, XInputStream inputStream, XOutputStream outputStream) throws IOException {
+        Extension[] extensions = client.xServer.getExtensions();
+        try (XStreamLock lock = outputStream.lock()) {
+            outputStream.writeByte(RESPONSE_CODE_SUCCESS);
+            outputStream.writeByte((byte)extensions.length);
+            outputStream.writeShort(client.getSequenceNumber());
+            int lengthPosition = outputStream.length();
+            outputStream.writeInt(0);
+            outputStream.writePad(24);
+
+            int length = 0;
+            for (Extension extension : extensions) {
+                String name = extension.getName();
+                outputStream.writeByte((byte)name.length());
+                outputStream.write(name.getBytes());
+                length += name.length() + 1;
+            }
+            int pad = -length & 3;
+            outputStream.writePad(pad);
+            outputStream.writeIntAt(lengthPosition, (length + pad) / 4);
+        }
+    }
+
     public static void queryExtension(XClient client, XInputStream inputStream, XOutputStream outputStream) throws IOException, XRequestError {
         short length = inputStream.readShort();
         inputStream.skip(2);

@@ -34,14 +34,39 @@ public abstract class KeyboardRequests {
         }
     }
 
-    public static void getModifierMapping(XClient client, XInputStream inputStream, XOutputStream outputStream) throws IOException, XRequestError {
+    public static void queryKeymap(XClient client, XInputStream inputStream, XOutputStream outputStream) throws IOException, XRequestError {
+        byte[] keys = new byte[32];
+        for (int keycode = Keyboard.MIN_KEYCODE; keycode <= Keyboard.MAX_KEYCODE; keycode++) {
+            if (client.xServer.keyboard.isKeyPressed((byte)keycode)) keys[keycode >> 3] |= (byte)(1 << (keycode & 7));
+        }
+
         try (XStreamLock lock = outputStream.lock()) {
             outputStream.writeByte(RESPONSE_CODE_SUCCESS);
-            outputStream.writeByte((byte)1);
+            outputStream.writeByte((byte)0);
             outputStream.writeShort(client.getSequenceNumber());
             outputStream.writeInt(2);
+            outputStream.write(keys);
+        }
+    }
+
+    public static void getModifierMapping(XClient client, XInputStream inputStream, XOutputStream outputStream) throws IOException, XRequestError {
+        final int keycodesPerModifier = 2;
+        byte[] keycodes = new byte[8 * keycodesPerModifier];
+        for (int keycode = Keyboard.MIN_KEYCODE; keycode <= Keyboard.MAX_KEYCODE; keycode++) {
+            int flag = Keyboard.getModifierFlag((byte)keycode);
+            if (flag == 0) continue;
+            int index = Integer.numberOfTrailingZeros(flag) * keycodesPerModifier;
+            while (keycodes[index] != 0) index++;
+            keycodes[index] = (byte)keycode;
+        }
+
+        try (XStreamLock lock = outputStream.lock()) {
+            outputStream.writeByte(RESPONSE_CODE_SUCCESS);
+            outputStream.writeByte((byte)keycodesPerModifier);
+            outputStream.writeShort(client.getSequenceNumber());
+            outputStream.writeInt(keycodes.length / 4);
             outputStream.writePad(24);
-            outputStream.writePad(8);
+            outputStream.write(keycodes);
         }
     }
 }

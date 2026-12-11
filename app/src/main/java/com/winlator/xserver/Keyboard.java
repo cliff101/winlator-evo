@@ -47,6 +47,10 @@ public class Keyboard {
         return keysyms[index*KEYSYMS_PER_KEYCODE+0] == keysym || keysyms[index*KEYSYMS_PER_KEYCODE+1] == keysym;
     }
 
+    public boolean isKeyPressed(byte keycode) {
+        return pressedKeys.contains(keycode);
+    }
+
     public void setKeyPress(byte keycode, int keysym) {
         if (isModifierSticky(keycode)) {
             if (pressedKeys.contains(keycode)) {
@@ -117,11 +121,14 @@ public class Keyboard {
         }
         else if (action == KeyEvent.ACTION_MULTIPLE) {
             String chars = event.getCharacters();
-            if (chars != null && chars.length() == 1) {
-                int keysym = chars.charAt(0);
-                XKeycode xKeycode = getCustomXKeycodeForKeysym(keysym);
-                xServer.injectKeyPress(xKeycode, keysym);
-                AppUtils.runDelayed(() -> xServer.injectKeyRelease(xKeycode), 30);
+            if (chars != null) {
+                chars.codePoints().forEach(codePoint -> {
+                    // keysyms equal Latin-1 code points, other characters are in the Unicode keysym range
+                    int keysym = codePoint < 0x100 ? codePoint : 0x1000000 | codePoint;
+                    XKeycode xKeycode = getCustomXKeycodeForKeysym(keysym);
+                    xServer.injectKeyPress(xKeycode, keysym);
+                    AppUtils.runDelayed(() -> xServer.injectKeyRelease(xKeycode), 30);
+                });
             }
         }
         return true;
@@ -163,6 +170,8 @@ public class Keyboard {
         keycodeMap[KeyEvent.KEYCODE_CTRL_RIGHT] = XKeycode.KEY_CTRL_R;
         keycodeMap[KeyEvent.KEYCODE_ALT_LEFT] = XKeycode.KEY_ALT_L;
         keycodeMap[KeyEvent.KEYCODE_ALT_RIGHT] = XKeycode.KEY_ALT_R;
+        keycodeMap[KeyEvent.KEYCODE_META_LEFT] = XKeycode.KEY_SUPER;
+        keycodeMap[KeyEvent.KEYCODE_META_RIGHT] = XKeycode.KEY_SUPER;
         keycodeMap[KeyEvent.KEYCODE_TAB] = XKeycode.KEY_TAB;
         keycodeMap[KeyEvent.KEYCODE_SPACE] = XKeycode.KEY_SPACE;
         keycodeMap[KeyEvent.KEYCODE_A] = XKeycode.KEY_A;
@@ -269,6 +278,7 @@ public class Keyboard {
         keyboard.setKeysyms(XKeycode.KEY_CTRL_R.id, 65508, 0);
         keyboard.setKeysyms(XKeycode.KEY_ALT_L.id, 65511, 0);
         keyboard.setKeysyms(XKeycode.KEY_ALT_R.id, 65512, 0);
+        keyboard.setKeysyms(XKeycode.KEY_SUPER.id, 65515, 0);
         keyboard.setKeysyms(XKeycode.KEY_TAB.id, 65289, 0);
         keyboard.setKeysyms(XKeycode.KEY_SPACE.id, 32, 32);
         keyboard.setKeysyms(XKeycode.KEY_A.id, 97, 65);
@@ -357,7 +367,8 @@ public class Keyboard {
             keycode == XKeycode.KEY_ALT_L.id ||
             keycode == XKeycode.KEY_ALT_R.id ||
             keycode == XKeycode.KEY_CAPS_LOCK.id ||
-            keycode == XKeycode.KEY_NUM_LOCK.id
+            keycode == XKeycode.KEY_NUM_LOCK.id ||
+            keycode == XKeycode.KEY_SUPER.id
         ;
     }
 
@@ -376,6 +387,9 @@ public class Keyboard {
         }
         else if (keycode == XKeycode.KEY_NUM_LOCK.id) {
             return 16;
+        }
+        else if (keycode == XKeycode.KEY_SUPER.id) {
+            return 64;
         }
         return 0;
     }
