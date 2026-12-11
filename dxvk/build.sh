@@ -3,7 +3,7 @@
 set -e
 
 DXVK_REPO=https://github.com/cliff101/dxvk.git
-DXVK_COMMIT=9142e56d83daeb8dfc95f6f97bd531a75c20f1f8
+DXVK_COMMIT=3792b305b2ebeca8762d201b57a6b6198f21a26b
 VERSION=2.4.1
 DLLS="d3d8/d3d8 d3d9/d3d9 d3d10/d3d10core d3d11/d3d11 dxgi/dxgi"
 DEPS="git meson ninja-build glslang-tools zstd and mingw-w64 set to the posix thread model"

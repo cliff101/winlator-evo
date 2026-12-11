@@ -3,7 +3,7 @@
 set -e
 
 MESA_REPO=https://github.com/cliff101/mesa.git
-MESA_COMMIT=1b7dce3868178505e552b49503355c4851635397
+MESA_COMMIT=be97387fc4d225bb2f4266571aeae84c3cfb85f4
 VERSION=27.0.0
 PACKAGE=${1:-com.winlator}
 DEPS="gcc-aarch64-linux-gnu g++-aarch64-linux-gnu pkg-config python3-venv ninja-build bison flex glslang-tools zstd git

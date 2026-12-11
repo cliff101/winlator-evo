@@ -3,7 +3,7 @@
 set -e
 
 GLADIO_REPO=https://github.com/cliff101/gladio.git
-GLADIO_COMMIT=fc27a532df55e0f76372094938b426b573ae37e5
+GLADIO_COMMIT=11864541203704b2db33ad3478a1914a828d7920
 ROOTFS=/data/data/com.winlator/files/rootfs
 DEPS="gcc-aarch64-linux-gnu cmake make git zstd"
 
