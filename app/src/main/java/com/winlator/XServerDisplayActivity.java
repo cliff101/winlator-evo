@@ -145,6 +145,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private final WinHandler winHandler = new WinHandler(this);
     private float globalCursorSpeed = 1.0f;
     private boolean capturePointerOnExternalMouse = true;
+    private boolean captureExternalKeyboard = true;
     private MagnifierView magnifierView;
     private DebugDialog debugDialog;
     public int frameRatingWindowId = -1;
@@ -409,6 +410,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         final GLRenderer renderer = xServerView.getRenderer();
         switch (item.getItemId()) {
             case R.id.menu_item_keyboard:
+                touchpadView.showTextInput();
                 AppUtils.showKeyboard(this);
                 drawerLayout.closeDrawers();
                 break;
@@ -914,8 +916,23 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        return (!inputControlsView.onKeyEvent(event) && !winHandler.onKeyEvent(event) && xServer.keyboard.onKeyEvent(event)) ||
-               (!ExternalController.isGameController(event.getDevice()) && super.dispatchKeyEvent(event));
+        if (!inputControlsView.onKeyEvent(event) && !winHandler.onKeyEvent(event) && xServer.keyboard.onKeyEvent(event)) return true;
+        if (captureExternalKeyboard && isExternalKeyboard(event.getDevice())) return true;
+        return !ExternalController.isGameController(event.getDevice()) && super.dispatchKeyEvent(event);
+    }
+
+    private static boolean isExternalKeyboard(InputDevice device) {
+        return device != null && !device.isVirtual() && device.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC;
+    }
+
+    private void enableKeyboardCapture() {
+        // Android 17 delivers system shortcuts (Alt+Tab, Meta, ...) to a window that asks for them first
+        android.view.WindowManager.LayoutParams params = getWindow().getAttributes();
+        try {
+            android.view.WindowManager.LayoutParams.class.getMethod("setKeyboardCaptureEnabled", boolean.class).invoke(params, true);
+            getWindow().setAttributes(params);
+        }
+        catch (ReflectiveOperationException e) {}
     }
 
     public InputControlsView getInputControlsView() {

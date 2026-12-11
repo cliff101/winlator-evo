@@ -10,6 +10,11 @@ import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.inputmethod.BaseInputConnection;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
 
 import com.winlator.core.AppUtils;
@@ -49,6 +54,8 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     private boolean tapClickOwed = false;
     private final XServer xServer;
     private Runnable fourFingersTapCallback;
+    private boolean textInputEnabled;
+    private boolean imeVisible;
     private final float[] xform = XForm.getInstance();
 
     public TouchpadView(Context context, XServer xServer, boolean capturePointerOnExternalMouse) {
@@ -67,6 +74,36 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
                 if (requestFocus() && xServer.needsPointerCapture()) requestPointerCapture();
             });
         }
+    }
+
+    // only while the keyboard opened from the menu is shown, so that hardware keys never bring up the input method
+    public void showTextInput() {
+        textInputEnabled = true;
+        setFocusableInTouchMode(true);
+        requestFocus();
+        ((InputMethodManager)getContext().getSystemService(Context.INPUT_METHOD_SERVICE)).restartInput(this);
+    }
+
+    @Override
+    public WindowInsets onApplyWindowInsets(WindowInsets insets) {
+        if (textInputEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            boolean imeVisible = insets.isVisible(WindowInsets.Type.ime());
+            if (this.imeVisible && !imeVisible) {
+                textInputEnabled = false;
+                ((InputMethodManager)getContext().getSystemService(Context.INPUT_METHOD_SERVICE)).restartInput(this);
+            }
+            this.imeVisible = imeVisible;
+        }
+        return super.onApplyWindowInsets(insets);
+    }
+
+    // input methods that compose text (Chinese, Japanese...) need an editor connection; typed characters still arrive as key events
+    @Override
+    public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
+        if (!textInputEnabled) return null;
+        outAttrs.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+        outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN | EditorInfo.IME_ACTION_NONE;
+        return new BaseInputConnection(this, false);
     }
 
     private static StateListDrawable createTransparentBackground() {

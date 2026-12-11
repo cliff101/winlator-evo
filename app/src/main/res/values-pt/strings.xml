@@ -239,6 +239,7 @@
     <string name="enable_background_protection_tooltip">Manter contêiner ativo em segundo plano ou bloqueado, mas processos pausados.</string>
     <string name="enable_background_wakelock_tooltip">Evite problemas ao retornar após desbloquear o dispositivo.</string>
     <string name="capture_pointer_on_external_mouse">Capturar ponteiro em mouse externo</string>
+    <string name="capture_external_keyboard">Capturar teclado externo</string>
     <string name="there_are_no_items_to_download">Não há itens para baixar</string>
     <string name="enable_direct_rendering">Habilitar renderização direta</string>
     <string name="d3d_feature_level">Nível de Recurso D3D</string>

@@ -239,6 +239,7 @@
     <string name="enable_background_protection_tooltip">Держать контейнер активным в фоне или при блокировке, но процессы приостановлены.</string>
     <string name="enable_background_wakelock_tooltip">Избежать проблем при возврате после разблокировки устройства.</string>
     <string name="capture_pointer_on_external_mouse">Захват указателя на внешней мыши</string>
+    <string name="capture_external_keyboard">Захват внешней клавиатуры</string>
     <string name="there_are_no_items_to_download">Нет элементов для загрузки.</string>
     <string name="enable_direct_rendering">Включить прямой рендеринг</string>
     <string name="d3d_feature_level">Уровень функций D3D</string>
