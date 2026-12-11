@@ -337,6 +337,7 @@ public abstract class FileUtils {
             File[] files = current.listFiles();
             if (files == null) continue;
             for (File f : files) {
+                if (isSymlink(f)) continue;
                 if (f.isDirectory()) {
                     stack.push(f);
                 }

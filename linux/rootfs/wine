@@ -1,0 +1,31 @@
+#!/usr/bin/python3
+# Opens a Windows program with the Wine of the app, when the container runs Windows programs. Usage: wine <program> [arguments]
+import os
+import re
+import socket
+import struct
+import subprocess
+import sys
+
+OPEN_WINDOWS_PROGRAM = 23
+WINHANDLER_PORT = 7947
+
+if len(sys.argv) < 2:
+    sys.exit("usage: wine <program> [arguments]")
+
+program = sys.argv[1]
+if not re.match(r"[A-Za-z]:[\\/]", program):
+    program = os.path.realpath(program)
+request = bytes([OPEN_WINDOWS_PROGRAM])
+for text in (program, subprocess.list2cmdline(sys.argv[2:])):
+    data = text.encode()
+    request += struct.pack("<i", len(data)) + data
+
+with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+    sock.settimeout(3)
+    sock.sendto(request, ("127.0.0.1", WINHANDLER_PORT))
+    try:
+        reply = sock.recv(16)
+    except OSError:
+        sys.exit("the app did not answer")
+sys.exit(0 if len(reply) == 2 and reply[1] == 0 else 1)

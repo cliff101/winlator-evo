@@ -41,6 +41,13 @@ public class GamepadHandler {
     private GamepadPlayerConfig[] gamepadPlayerConfigs;
     private short[] gamepadModelIds;
     private final AtomicBoolean sendingState = new AtomicBoolean();
+    private OnGamepadListener onGamepadListener;
+
+    public interface OnGamepadListener {
+        void onGamepadSlotsChanged(GamepadSlot[] gamepadSlots);
+
+        void onGamepadState(int slot, GamepadState state);
+    }
 
     public static class GamepadModel {
         public final String name;
@@ -221,7 +228,21 @@ public class GamepadHandler {
         }
     }
 
+    public void setOnGamepadListener(OnGamepadListener onGamepadListener) {
+        this.onGamepadListener = onGamepadListener;
+    }
+
+    public void refreshGamepadSlots() {
+        if (onGamepadListener == null) return;
+        updateGamepadSlots();
+        onGamepadListener.onGamepadSlotsChanged(gamepadSlots.clone());
+    }
+
     public void sendGamepadState(final GamepadSlot gamepadSlot) {
+        if (onGamepadListener != null) {
+            int slot = ArrayUtils.indexOf(gamepadSlots, gamepadSlot);
+            if (slot != ArrayUtils.INDEX_NOT_FOUND) onGamepadListener.onGamepadState(slot, gamepadSlot.getGamepadState());
+        }
         if (!winHandler.initReceived || gamepadClients.isEmpty() || sendingState.get()) return;
         final byte slot = (byte)ArrayUtils.indexOf(gamepadSlots, gamepadSlot);
         if (slot == ArrayUtils.INDEX_NOT_FOUND) return;
@@ -253,8 +274,11 @@ public class GamepadHandler {
         int leftMotorSpeed = buffer.getInt();
         int rightMotorSpeed = buffer.getInt();
         int durationMs = buffer.getInt();
+        vibrate(slot, leftMotorSpeed, rightMotorSpeed, durationMs);
+    }
 
-        GamepadSlot gamepadSlot = gamepadSlots[slot];
+    public void vibrate(int slot, int leftMotorSpeed, int rightMotorSpeed, int durationMs) {
+        GamepadSlot gamepadSlot = slot >= 0 && slot < GAMEPAD_MAX_COUNT ? gamepadSlots[slot] : null;
         if (gamepadSlot == null) return;
 
         GamepadVibration vibration = gamepadSlot.getGamepadVibration();

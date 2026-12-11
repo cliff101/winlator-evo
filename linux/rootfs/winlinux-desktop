@@ -1,0 +1,29 @@
+#!/bin/sh
+# Runs Plasma on the app's X screen. Usage: winlinux-desktop <user> <app sound socket>
+USER_NAME=$1
+
+uid=$(id -u "$USER_NAME")
+gid=$(id -g "$USER_NAME")
+home=$(getent passwd "$USER_NAME" | cut -d: -f6)
+mkdir -p /run/user/$uid && chown "$uid:$gid" /run/user/$uid && chmod 700 /run/user/$uid
+# programs find the app's sound server where they look for the user's own
+mkdir -p /run/user/$uid/pulse && chown "$uid:$gid" /run/user/$uid/pulse && chmod 700 /run/user/$uid/pulse
+ln -sfn "$2" /run/user/$uid/pulse/native
+# the desktop as logind records an active local session, where polkit looks for it (see /proc/<pid>/cgroup in winlinux.h)
+mkdir -p /run/systemd/sessions /run/systemd/users /run/systemd/seats
+printf 'UID=%s\nUSER=%s\nACTIVE=1\nIS_DISPLAY=1\nSTATE=active\nREMOTE=0\nTYPE=x11\nORIGINAL_TYPE=x11\nCLASS=user\nSCOPE=session-%s.scope\nSEAT=seat0\nDISPLAY=:0\nVTNR=1\n' \
+    "$uid" "$USER_NAME" "$uid" > /run/systemd/sessions/$uid
+printf 'NAME=%s\nSTATE=active\nRUNTIME=/run/user/%s\nDISPLAY=%s\nSESSIONS=%s\nSEATS=seat0\nACTIVE_SESSIONS=%s\nONLINE_SESSIONS=%s\nACTIVE_SEATS=seat0\nONLINE_SEATS=seat0\n' \
+    "$USER_NAME" "$uid" "$uid" "$uid" "$uid" "$uid" > /run/systemd/users/$uid
+printf 'IS_SEAT0=1\nCAN_MULTI_SESSION=1\nCAN_TTY=1\nCAN_GRAPHICAL=1\nACTIVE=%s\nACTIVE_UID=%s\nSESSIONS=%s\nUIDS=%s\n' \
+    "$uid" "$uid" "$uid" "$uid" > /run/systemd/seats/seat0
+# the session bus where programs started later look for it (winlinux-run)
+# ANGLE takes Gladio for the Qualcomm driver underneath; Gladio already converts BGRA textures and places fragment outputs
+su - "$USER_NAME" -c "export DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/$uid XDG_SESSION_TYPE=x11 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus ANGLE_FEATURE_OVERRIDES_DISABLED=bgraTexImageFormatsBroken:explicitFragmentLocations
+rm -f /run/user/$uid/bus
+dbus-daemon --session --address=\$DBUS_SESSION_BUS_ADDRESS --fork --nopidfile
+# the media server of Plasma's PipeWire clients, which systemd would start; sound stays on the app's server
+pipewire > $home/.winlinux-pipewire.log 2>&1 < /dev/null &
+# the global shortcuts server, which systemd starts before KWin and Plasma register their shortcuts with it
+/usr/lib/aarch64-linux-gnu/libexec/kglobalacceld > $home/.winlinux-kglobalaccel.log 2>&1 < /dev/null &
+exec startplasma-x11 > $home/.winlinux-plasma.log 2>&1"

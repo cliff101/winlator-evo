@@ -127,7 +127,7 @@ public class ContainersFragment extends Fragment {
         @Override
         public void onBindViewHolder(final ViewHolder holder, int position) {
             final Container item = data.get(position);
-            holder.imageView.setImageResource(R.drawable.icon_container);
+            holder.imageView.setImageResource(item.isLinux() ? R.drawable.icon_container_linux : R.drawable.icon_container);
             holder.title.setText(item.getName());
             holder.runButton.setOnClickListener((view) -> runContainer(item));
             holder.menuButton.setOnClickListener((view) -> showListItemMenu(view, item));
@@ -143,6 +143,7 @@ public class ContainersFragment extends Fragment {
             PopupMenu listItemMenu = new PopupMenu(activity, anchorView);
             listItemMenu.inflate(R.menu.container_popup_menu);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) listItemMenu.setForceShowIcon(true);
+            if (container.isLinux()) listItemMenu.getMenu().findItem(R.id.menu_item_file_manager).setVisible(false);
 
             listItemMenu.setOnMenuItemClickListener((menuItem) -> {
                 switch (menuItem.getItemId()) {

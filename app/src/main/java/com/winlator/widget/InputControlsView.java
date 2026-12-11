@@ -136,7 +136,12 @@ public class InputControlsView extends View {
         }
 
         if (profile != null) {
-            if (!profile.isElementsLoaded()) profile.loadElements(this);
+            if (!profile.isElementsLoaded()) {
+                profile.loadElements(this);
+                // whether the profile is a virtual gamepad is only known once its elements are loaded
+                WinHandler winHandler = xServer != null ? xServer.getWinHandler() : null;
+                if (winHandler != null) winHandler.gamepadHandler.refreshGamepadSlots();
+            }
             List<ControlElement> elements = profile.getElements();
             if (touchpadView != null && elements.isEmpty()) touchpadView.setPointerButtonRightEnabled(true);
             if (showTouchscreenControls) for (ControlElement element : elements) element.draw(canvas);

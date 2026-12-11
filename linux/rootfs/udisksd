@@ -1,0 +1,135 @@
+#!/usr/bin/python3
+# UDisks2 for an app's Linux, which may not see block devices: the storage its root is on, mounted at /.
+import os
+from gi.repository import Gio, GLib
+
+NAME = "org.freedesktop.UDisks2"
+ROOT = "/org/freedesktop/UDisks2"
+DRIVE = ROOT + "/drives/internal"
+
+
+def data_partition():
+    with open("/proc/self/mountinfo") as f:
+        for line in f:
+            fields = line.split()
+            if fields[4] == "/data":
+                at = fields.index("-")
+                major, minor = fields[2].split(":")
+                return fields[at + 2], (int(major) << 8) | int(minor), fields[at + 1]
+    return "/dev/root", 0, ""
+
+
+def object_path(device):
+    return ROOT + "/block_devices/" + "".join(c if c.isalnum() else "_%02x" % ord(c) for c in os.path.basename(device))
+
+
+def path_bytes(path):
+    return GLib.Variant("ay", path.encode() + b"\0")
+
+
+def size():
+    st = os.statvfs("/")
+    return st.f_blocks * st.f_frsize
+
+
+device, number, fstype = data_partition()
+BLOCK = object_path(device)
+
+INTERFACES = {
+    ROOT + "/Manager": {
+        NAME + ".Manager": {
+            "Version": ("s", lambda: "2.10.91"),
+            "SupportedFilesystems": ("as", lambda: [fstype]),
+            "SupportedEncryptionTypes": ("as", lambda: []),
+            "DefaultEncryptionType": ("s", lambda: ""),
+        },
+    },
+    DRIVE: {
+        NAME + ".Drive": {
+            "Vendor": ("s", lambda: ""), "Model": ("s", lambda: "Internal storage"), "Revision": ("s", lambda: ""),
+            "Serial": ("s", lambda: ""), "WWN": ("s", lambda: ""), "Id": ("s", lambda: "internal"),
+            "Configuration": ("a{sv}", lambda: {}), "Media": ("s", lambda: ""), "MediaCompatibility": ("as", lambda: []),
+            "MediaRemovable": ("b", lambda: False), "MediaAvailable": ("b", lambda: True),
+            "MediaChangeDetected": ("b", lambda: True), "Size": ("t", size), "TimeDetected": ("t", lambda: 0),
+            "TimeMediaDetected": ("t", lambda: 0), "Optical": ("b", lambda: False), "OpticalBlank": ("b", lambda: False),
+            "OpticalNumTracks": ("u", lambda: 0), "OpticalNumAudioTracks": ("u", lambda: 0),
+            "OpticalNumDataTracks": ("u", lambda: 0), "OpticalNumSessions": ("u", lambda: 0),
+            "RotationRate": ("i", lambda: 0), "ConnectionBus": ("s", lambda: ""), "Seat": ("s", lambda: "seat0"),
+            "Removable": ("b", lambda: False), "Ejectable": ("b", lambda: False), "SortKey": ("s", lambda: "00internal"),
+            "CanPowerOff": ("b", lambda: False), "SiblingId": ("s", lambda: ""),
+        },
+    },
+    BLOCK: {
+        NAME + ".Block": {
+            "Device": ("ay", lambda: device), "PreferredDevice": ("ay", lambda: device), "Symlinks": ("aay", lambda: []),
+            "DeviceNumber": ("t", lambda: number), "Id": ("s", lambda: ""), "Size": ("t", size),
+            "ReadOnly": ("b", lambda: False), "Drive": ("o", lambda: DRIVE), "MDRaid": ("o", lambda: "/"),
+            "MDRaidMember": ("o", lambda: "/"), "IdUsage": ("s", lambda: "filesystem"), "IdType": ("s", lambda: fstype),
+            "IdVersion": ("s", lambda: ""), "IdLabel": ("s", lambda: ""), "IdUUID": ("s", lambda: ""),
+            "Configuration": ("a(sa{sv})", lambda: []), "CryptoBackingDevice": ("o", lambda: "/"),
+            "HintPartitionable": ("b", lambda: False), "HintSystem": ("b", lambda: True),
+            "HintIgnore": ("b", lambda: False), "HintAuto": ("b", lambda: False), "HintName": ("s", lambda: ""),
+            "HintIconName": ("s", lambda: ""), "HintSymbolicIconName": ("s", lambda: ""),
+            "UserspaceMountOptions": ("as", lambda: []),
+        },
+        NAME + ".Filesystem": {
+            "MountPoints": ("aay", lambda: ["/"]), "Size": ("t", size),
+        },
+    },
+}
+
+METHODS = {
+    "org.freedesktop.DBus.ObjectManager": '<method name="GetManagedObjects"><arg type="a{oa{sa{sv}}}" direction="out"/></method>'
+                                          '<signal name="InterfacesAdded"><arg type="o"/><arg type="a{sa{sv}}"/></signal>'
+                                          '<signal name="InterfacesRemoved"><arg type="o"/><arg type="as"/></signal>',
+    NAME + ".Manager": '<method name="GetBlockDevices"><arg type="a{sv}" direction="in"/><arg type="ao" direction="out"/></method>',
+    NAME + ".Filesystem": '<method name="Mount"><arg type="a{sv}" direction="in"/><arg type="s" direction="out"/></method>'
+                          '<method name="Unmount"><arg type="a{sv}" direction="in"/></method>',
+}
+
+
+def value(signature, raw):
+    if signature == "ay":
+        return path_bytes(raw)
+    if signature == "aay":
+        return GLib.Variant("aay", [p.encode() + b"\0" for p in raw])
+    return GLib.Variant(signature, raw)
+
+
+def properties(path, interface):
+    return {name: value(sig, get()) for name, (sig, get) in INTERFACES[path][interface].items()}
+
+
+def interface_info(interface, props):
+    xml = "".join('<property name="%s" type="%s" access="read"/>' % (n, s) for n, (s, _) in props.items())
+    node = Gio.DBusNodeInfo.new_for_xml('<node><interface name="%s">%s%s</interface></node>'
+                                        % (interface, METHODS.get(interface, ""), xml))
+    return node.interfaces[0]
+
+
+def method_call(connection, sender, path, interface, method, parameters, invocation):
+    if method == "GetManagedObjects":
+        objects = {p: {i: properties(p, i) for i in ifaces} for p, ifaces in INTERFACES.items()}
+        invocation.return_value(GLib.Variant("(a{oa{sa{sv}}})", (objects,)))
+    elif method == "GetBlockDevices":
+        invocation.return_value(GLib.Variant("(ao)", ([BLOCK],)))
+    else:
+        invocation.return_dbus_error(NAME + ".Error.NotSupported", "Not supported for the app's storage")
+
+
+def get_property(connection, sender, path, interface, name):
+    sig, get = INTERFACES[path][interface][name]
+    return value(sig, get())
+
+
+def bus_acquired(connection, name):
+    register = getattr(connection, "register_object_with_closures2", None) or connection.register_object_with_closures
+    register(ROOT, interface_info("org.freedesktop.DBus.ObjectManager", {}), method_call, None, None)
+    for path, ifaces in INTERFACES.items():
+        for interface, props in ifaces.items():
+            register(path, interface_info(interface, props), method_call, get_property, None)
+
+
+loop = GLib.MainLoop()
+Gio.bus_own_name(Gio.BusType.SYSTEM, NAME, Gio.BusNameOwnerFlags.NONE, bus_acquired, None, lambda *args: loop.quit())
+loop.run()

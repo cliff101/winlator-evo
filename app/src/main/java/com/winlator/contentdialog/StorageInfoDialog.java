@@ -11,6 +11,7 @@ import com.winlator.container.Container;
 import com.winlator.core.Callback;
 import com.winlator.core.FileUtils;
 import com.winlator.core.StringUtils;
+import com.winlator.linux.LinuxEnvironment;
 
 import java.io.File;
 import java.util.concurrent.atomic.AtomicLong;
@@ -50,7 +51,8 @@ public class StorageInfoDialog extends ContentDialog {
         };
 
         File rootDir = container.getRootDir();
-        final File driveCDir = new File(rootDir, ".wine/drive_c");
+        final File driveCDir = container.isLinux() ? LinuxEnvironment.getRootDir(activity) : new File(rootDir, ".wine/drive_c");
+        if (container.isLinux()) ((TextView)findViewById(R.id.TVDriveCLabel)).setText(R.string.ubuntu);
         final File containerCacheDir = new File(rootDir, ".cache");
         final File globalCacheDir = activity.getCacheDir();
         AtomicLong lastTime = new AtomicLong(System.currentTimeMillis());

@@ -1,0 +1,10 @@
+#!/usr/bin/python3
+# An app cannot run a real PID 1: the init loop becomes the subreaper of the daemons it starts instead.
+import ctypes
+import os
+import sys
+
+PR_SET_CHILD_SUBREAPER = 36
+ctypes.CDLL(None, use_errno=True).prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0)
+os.umask(0o022)
+os.execv("/usr/bin/systemctl", ["systemctl", "init"] + sys.argv[1:])

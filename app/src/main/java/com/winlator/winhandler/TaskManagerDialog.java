@@ -8,6 +8,7 @@ import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.os.BatteryManager;
 import android.os.Build;
+import android.os.Process;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.View;
@@ -26,6 +27,7 @@ import com.winlator.core.CPUStatus;
 import com.winlator.core.ProcessHelper;
 import com.winlator.core.StringUtils;
 import com.winlator.core.UnitUtils;
+import com.winlator.linux.LinuxEnvironment;
 import com.winlator.widget.CPUListView;
 import com.winlator.xserver.Window;
 import com.winlator.xserver.XLock;
@@ -38,6 +40,7 @@ import java.util.TimerTask;
 
 public class TaskManagerDialog extends ContentDialog implements OnGetProcessInfoListener {
     private final XServerDisplayActivity activity;
+    private final boolean linux;
     private final LayoutInflater inflater;
     private Timer timer;
     private final Object lock = new Object();
@@ -87,6 +90,7 @@ public class TaskManagerDialog extends ContentDialog implements OnGetProcessInfo
     public TaskManagerDialog(XServerDisplayActivity activity) {
         super(activity, R.layout.task_manager_dialog);
         this.activity = activity;
+        linux = activity.getContainer() != null && activity.getContainer().isLinux();
         setCancelable(false);
         setTitle(R.string.task_manager);
         setIcon(R.drawable.icon_task_manager);
@@ -95,7 +99,10 @@ public class TaskManagerDialog extends ContentDialog implements OnGetProcessInfo
         cancelButton.setText(R.string.new_task);
         cancelButton.setOnClickListener((v) -> {
             dismiss();
-            ContentDialog.prompt(activity, R.string.new_task, "taskmgr.exe", (command) -> activity.getWinHandler().exec(command));
+            if (linux) {
+                ContentDialog.prompt(activity, R.string.new_task, "konsole", (command) -> LinuxEnvironment.runInSession(activity, command));
+            }
+            else ContentDialog.prompt(activity, R.string.new_task, "taskmgr.exe", (command) -> activity.getWinHandler().exec(command));
         });
 
         setOnDismissListener((dialog) -> {
@@ -171,7 +178,12 @@ public class TaskManagerDialog extends ContentDialog implements OnGetProcessInfo
 
     private void update() {
         synchronized (lock) {
-            activity.getWinHandler().listProcesses();
+            if (linux) {
+                ArrayList<ProcessInfo> processes = LinuxEnvironment.listProcesses(activity);
+                if (processes.isEmpty()) onGetProcessInfo(0, 0, null);
+                for (int i = 0; i < processes.size(); i++) onGetProcessInfo(i, processes.size(), processes.get(i));
+            }
+            else activity.getWinHandler().listProcesses();
 
             final LinearLayout container = findViewById(R.id.LLProcessList);
             if (container.getChildCount() == 0) findViewById(R.id.TVEmptyText).setVisibility(View.VISIBLE);
@@ -195,12 +207,22 @@ public class TaskManagerDialog extends ContentDialog implements OnGetProcessInfo
                     showProcessorAffinityDialog(processInfo);
                     break;
                 case R.id.menu_item_bring_to_front:
-                    winHandler.bringToFront(processInfo.name);
+                    if (linux) {
+                        XServer xServer = activity.getXServer();
+                        try (XLock lock = xServer.lock(XServer.Lockable.WINDOW_MANAGER)) {
+                            Window window = xServer.windowManager.findWindowWithProcessId(processInfo.pid);
+                            if (window != null) xServer.windowManager.requestActivation(window);
+                        }
+                    }
+                    else winHandler.bringToFront(processInfo.name);
                     dismiss();
                     break;
                 case R.id.menu_item_end_process:
                     ContentDialog.confirm(activity, R.string.do_you_want_to_end_this_process, () -> {
-                        winHandler.killProcess(null, processInfo.pid);
+                        if (linux) {
+                            Process.killProcess(processInfo.pid);
+                        }
+                        else winHandler.killProcess(null, processInfo.pid);
                     });
                     break;
             }
@@ -216,8 +238,11 @@ public class TaskManagerDialog extends ContentDialog implements OnGetProcessInfo
         final CPUListView cpuListView = dialog.findViewById(R.id.CPUListView);
         cpuListView.setCheckedCPUList(processInfo.getCPUList());
         dialog.setOnConfirmCallback(() -> {
-            WinHandler winHandler = activity.getWinHandler();
-            winHandler.setProcessAffinity(processInfo.pid, ProcessHelper.getAffinityMask(cpuListView.getCheckedCPUList()));
+            int affinityMask = ProcessHelper.getAffinityMask(cpuListView.getCheckedCPUList());
+            if (linux) {
+                LinuxEnvironment.setProcessAffinity(activity, processInfo.pid, affinityMask);
+            }
+            else activity.getWinHandler().setProcessAffinity(processInfo.pid, affinityMask);
             update();
         });
         dialog.show();
@@ -226,7 +251,7 @@ public class TaskManagerDialog extends ContentDialog implements OnGetProcessInfo
     @Override
     public void show() {
         update();
-        activity.getWinHandler().setOnGetProcessInfoListener(this);
+        if (!linux) activity.getWinHandler().setOnGetProcessInfoListener(this);
 
         timer = new Timer();
         timer.schedule(new TimerTask() {

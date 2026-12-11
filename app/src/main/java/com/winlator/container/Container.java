@@ -28,8 +28,12 @@ public class Container {
     public static final byte STARTUP_SELECTION_ESSENTIAL = 1;
     public static final byte STARTUP_SELECTION_AGGRESSIVE = 2;
     public static final byte MAX_DRIVE_LETTERS = 8;
+    public static final String TYPE_WINDOWS = "windows";
+    public static final String TYPE_LINUX = "linux";
     public final int id;
     private String name;
+    private String type = TYPE_WINDOWS;
+    private boolean wineEnabled = false;
     private String screenSize = DEFAULT_SCREEN_SIZE;
     private String envVars = DEFAULT_ENV_VARS;
     private String graphicsDriver = GraphicsDrivers.DEFAULT_VULKAN_DRIVER+","+ GraphicsDrivers.DEFAULT_OPENGL_DRIVER;
@@ -61,6 +65,27 @@ public class Container {
 
     public void setName(String name) {
         this.name = name;
+    }
+
+    public String getType() {
+        return type;
+    }
+
+    public void setType(String type) {
+        this.type = type;
+    }
+
+    public boolean isLinux() {
+        return type.equals(TYPE_LINUX);
+    }
+
+    // Windows programs in a Linux container are optional
+    public boolean isWineEnabled() {
+        return !isLinux() || wineEnabled;
+    }
+
+    public void setWineEnabled(boolean wineEnabled) {
+        this.wineEnabled = wineEnabled;
     }
 
     public String getScreenSize() {
@@ -287,6 +312,8 @@ public class Container {
             JSONObject data = new JSONObject();
             data.put("id", id);
             data.put("name", name);
+            if (isLinux()) data.put("type", type);
+            if (isLinux() && wineEnabled) data.put("wineEnabled", true);
             data.put("screenSize", screenSize);
             data.put("envVars", envVars);
             data.put("cpuList", cpuList);
@@ -324,6 +351,12 @@ public class Container {
             switch (key) {
                 case "name" :
                     setName(data.getString(key));
+                    break;
+                case "type" :
+                    setType(data.getString(key));
+                    break;
+                case "wineEnabled" :
+                    setWineEnabled(data.getBoolean(key));
                     break;
                 case "screenSize" :
                     setScreenSize(data.getString(key));

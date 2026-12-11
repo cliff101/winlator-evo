@@ -9,12 +9,15 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.os.Bundle;
+import android.provider.Settings;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.ArrayAdapter;
+import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.FrameLayout;
 import android.widget.Spinner;
@@ -67,6 +70,7 @@ import com.winlator.core.WineUtils;
 import com.winlator.inputcontrols.ControlsProfile;
 import com.winlator.inputcontrols.ExternalController;
 import com.winlator.inputcontrols.InputControlsManager;
+import com.winlator.linux.LinuxEnvironment;
 import com.winlator.math.Mathf;
 import com.winlator.renderer.GLRenderer;
 import com.winlator.services.ForegroundService;
@@ -82,6 +86,8 @@ import com.winlator.xenvironment.RootFS;
 import com.winlator.xenvironment.XEnvironment;
 import com.winlator.xenvironment.components.ALSAServerComponent;
 import com.winlator.xenvironment.components.GuestProgramLauncherComponent;
+import com.winlator.xenvironment.components.LinuxDesktopComponent;
+import com.winlator.xenvironment.components.LinuxGamepadComponent;
 import com.winlator.xenvironment.components.MediaCodecComponent;
 import com.winlator.xenvironment.components.NetworkInfoUpdateComponent;
 import com.winlator.xenvironment.components.PulseAudioComponent;
@@ -103,7 +109,9 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Iterator;
+import java.util.Locale;
 import java.util.concurrent.Executors;
 
 public class XServerDisplayActivity extends AppCompatActivity implements NavigationView.OnNavigationItemSelectedListener {
@@ -118,6 +126,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private RootFS rootFS;
     private FrameRating frameRating;
     private Runnable editInputControlsCallback;
+    private Runnable resumeAction;
     private Shortcut shortcut;
     private String[] graphicsDriver = {GraphicsDrivers.DEFAULT_VULKAN_DRIVER, GraphicsDrivers.DEFAULT_OPENGL_DRIVER};
     private String audioDriver = Container.DEFAULT_AUDIO_DRIVER;
@@ -238,7 +247,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         preloaderDialog.show(R.string.starting_up);
 
         inputControlsManager = new InputControlsManager(this);
-        xServer = new XServer(this, screenInfo);
+        xServer = new XServer(this, screenInfo, container != null && container.isLinux());
         xServer.setWinHandler(winHandler);
         final boolean[] flags = {false, shortcut != null || getIntent().hasExtra("exec_path")};
         xServer.windowManager.addOnWindowModificationListener(new WindowManager.OnWindowModificationListener() {
@@ -271,6 +280,23 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         });
 
         setupUI();
+
+        if (container != null && container.isLinux()) {
+            if (LinuxEnvironment.isChildProcessLimited(this)) {
+                ContentDialog dialog = new ContentDialog(this);
+                dialog.setMessage(R.string.child_process_limit_message);
+                ((Button)dialog.findViewById(R.id.BTConfirm)).setText(R.string.settings);
+                ((Button)dialog.findViewById(R.id.BTCancel)).setText(R.string.continue_anyway);
+                dialog.setOnConfirmCallback(() -> {
+                    resumeAction = this::startLinuxContainer;
+                    startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));
+                });
+                dialog.setOnCancelCallback(this::startLinuxContainer);
+                dialog.show();
+            }
+            else startLinuxContainer();
+            return;
+        }
 
         Executors.newSingleThreadExecutor().execute(() -> {
             if (!isGenerateWineprefix()) {
@@ -321,6 +347,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     @Override
     public void onResume() {
         super.onResume();
+        if (resumeAction != null) {
+            Runnable action = resumeAction;
+            resumeAction = null;
+            action.run();
+        }
         if (environment != null) {
             xServerView.onResume();
             environment.onResume();
@@ -500,6 +531,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     }
 
     private void setupXEnvironment() {
+        boolean linux = container != null && container.isLinux();
         String rootPath = rootFS.getRootDir().getPath();
         envVars.put("MESA_DEBUG", "silent");
         envVars.put("MESA_NO_ERROR", "1");
@@ -518,7 +550,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             if (container.getHUDMode() == FrameRating.Mode.FULL.ordinal()) envVars.put("X11_WND_GPU_INFO", "1");
 
             String desktopName = shortcut != null || getIntent().hasExtra("exec_path") ? "nogui" : "shell";
-            String guestExecutable = "wine explorer /desktop="+desktopName+","+xServer.screenInfo+" "+getWineStartCommand();
+            // explorer hosts the notification area, and as a program winhandler started it keeps winhandler running
+            String guestExecutable = linux ? "wine C:\\windows\\winhandler.exe explorer.exe /desktop" : "wine explorer /desktop="+desktopName+","+xServer.screenInfo+" "+getWineStartCommand();
             guestProgramLauncherComponent.setGuestExecutable(guestExecutable);
 
             envVars.putAll(container.getEnvVars());
@@ -571,8 +604,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         environment.addComponent(screenCaptureComponent);
 
         guestProgramLauncherComponent.setEnvVars(envVars);
-        guestProgramLauncherComponent.setTerminationCallback((status) -> exit());
+        if (!linux) guestProgramLauncherComponent.setTerminationCallback((status) -> exit());
         environment.addComponent(guestProgramLauncherComponent);
+        if (linux) addLinuxComponents();
 
         if (isGenerateWineprefix()) {
             wineInfo = getIntent().getParcelableExtra("wine_info");
@@ -592,6 +626,42 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         audioDriver = null;
         audioDriverConfig = null;
         wincomponents = null;
+    }
+
+    private void startLinuxContainer() {
+        LinuxEnvironment.prepare(this, (success) -> {
+            if (!success) {
+                exit();
+            }
+            else if (container.isWineEnabled()) {
+                Executors.newSingleThreadExecutor().execute(() -> {
+                    setupWineSystemFiles();
+                    extractGraphicsDriverFiles();
+                    changeWineAudioDriver();
+                    setupXEnvironment();
+                });
+            }
+            else Executors.newSingleThreadExecutor().execute(this::setupLinuxEnvironment);
+        });
+    }
+
+    private void setupLinuxEnvironment() {
+        String rootPath = rootFS.getRootDir().getPath();
+        environment = new XEnvironment(this, rootFS);
+        environment.addComponent(new XServerComponent(xServer, UnixSocketConfig.create(rootPath, UnixSocketConfig.XSERVER_PATH)));
+        addLinuxComponents();
+        environment.startEnvironmentComponents();
+        winHandler.start();
+    }
+
+    private void addLinuxComponents() {
+        if (environment.getComponent(PulseAudioComponent.class) == null) {
+            environment.addComponent(new PulseAudioComponent(UnixSocketConfig.create(rootFS.getRootDir().getPath(), UnixSocketConfig.PULSE_SERVER_PATH)));
+        }
+        LinuxDesktopComponent linuxDesktopComponent = new LinuxDesktopComponent(container.isWineEnabled());
+        linuxDesktopComponent.setTerminationCallback((status) -> exit());
+        environment.addComponent(linuxDesktopComponent);
+        environment.addComponent(new LinuxGamepadComponent(winHandler.gamepadHandler));
     }
 
     private void setupUI() {
@@ -727,6 +797,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         updateCursorVisibility();
 
         inputControlsView.invalidate();
+        winHandler.gamepadHandler.refreshGamepadSlots();
     }
 
     private void hideInputControls() {
@@ -742,6 +813,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         updateCursorVisibility();
 
         inputControlsView.invalidate();
+        winHandler.gamepadHandler.refreshGamepadSlots();
     }
 
     private void updateCursorVisibility() {
@@ -1026,6 +1098,33 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     public XServer getXServer() {
         return xServer;
+    }
+
+    // a Windows program opened from the desktop of a Linux container; returns 0 when it was started
+    public byte openWindowsProgram(String path, String args) {
+        if (container == null || !container.isLinux()) return 1;
+        if (!container.isWineEnabled()) {
+            AppUtils.showToast(this, R.string.windows_programs_are_turned_off);
+            return 1;
+        }
+
+        String windowsPath = LinuxEnvironment.toWindowsPath(this, container, path);
+        if (windowsPath == null) {
+            AppUtils.showToast(this, R.string.windows_programs_location_unsupported);
+            return 2;
+        }
+
+        String extension = FileUtils.getName(windowsPath).toLowerCase(Locale.ENGLISH);
+        extension = extension.substring(extension.lastIndexOf('.') + 1);
+        String quotedPath = "\""+windowsPath+"\"";
+        if (extension.equals("msi")) {
+            winHandler.exec("msiexec.exe", "/i "+quotedPath+" "+args);
+        }
+        else if (extension.equals("bat") || extension.equals("cmd")) {
+            winHandler.exec("cmd.exe", "/c "+quotedPath+" "+args);
+        }
+        else winHandler.exec(windowsPath, args);
+        return 0;
     }
 
     public WinHandler getWinHandler() {

@@ -61,6 +61,8 @@ public abstract class WineUtils {
 
         FileUtils.symlink("../drive_c", dosdevicesPath+"/c:");
         FileUtils.symlink("../../../../", dosdevicesPath+"/z:");
+        // the Ubuntu root next to the rootfs
+        if (container.isLinux()) FileUtils.symlink("../../../../../linux", dosdevicesPath+"/l:");
 
         if (addDriveCDRom) {
             File driveX = new File(rootDir, ".wine/drive_x");

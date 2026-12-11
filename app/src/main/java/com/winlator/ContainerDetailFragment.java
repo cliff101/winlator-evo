@@ -16,6 +16,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
@@ -32,6 +33,7 @@ import androidx.preference.PreferenceManager;
 
 import com.winlator.box64.Box64Preset;
 import com.winlator.box64.Box64PresetManager;
+import com.winlator.container.AudioDrivers;
 import com.winlator.container.Container;
 import com.winlator.container.ContainerManager;
 import com.winlator.container.Drive;
@@ -54,6 +56,7 @@ import com.winlator.core.WineInstaller;
 import com.winlator.core.WineRegistryEditor;
 import com.winlator.core.WineThemeManager;
 import com.winlator.core.WineUtils;
+import com.winlator.linux.LinuxEnvironment;
 import com.winlator.widget.CPUListView;
 import com.winlator.widget.ColorPickerView;
 import com.winlator.widget.EnvVarsView;
@@ -130,6 +133,44 @@ public class ContainerDetailFragment extends Fragment {
         }
         else etName.setText(getString(R.string.container)+"-"+manager.getNextContainerId());
 
+        final Spinner sContainerType = view.findViewById(R.id.SContainerType);
+        final CheckBox cbWineEnabled = view.findViewById(R.id.CBWineEnabled);
+        final CheckBox cbAmd64Enabled = view.findViewById(R.id.CBAmd64Enabled);
+        final View llWindowsSettings = view.findViewById(R.id.LLWindowsSettings);
+        final Spinner sAudioDriver = view.findViewById(R.id.SAudioDriver);
+        Runnable updateWindowsSettings = () -> {
+            boolean linux = sContainerType.getSelectedItemPosition() == 1;
+            cbWineEnabled.setVisibility(linux ? View.VISIBLE : View.GONE);
+            cbAmd64Enabled.setVisibility(linux ? View.VISIBLE : View.GONE);
+            llWindowsSettings.setVisibility(!linux || cbWineEnabled.isChecked() ? View.VISIBLE : View.GONE);
+        };
+        sContainerType.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                updateWindowsSettings.run();
+                // the desktop already plays through PulseAudio, and only Wine's PulseAudio driver can record what is playing
+                if (!isEditMode()) AppUtils.setSpinnerSelectionFromIdentifier(sAudioDriver, position == 1 ? AudioDrivers.PULSEAUDIO : Container.DEFAULT_AUDIO_DRIVER);
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        cbWineEnabled.setOnCheckedChangeListener((buttonView, isChecked) -> updateWindowsSettings.run());
+        cbWineEnabled.setChecked(isEditMode() && container.isLinux() && container.isWineEnabled());
+        final boolean amd64Enabled = LinuxEnvironment.isAmd64Enabled(context);
+        cbAmd64Enabled.setChecked(amd64Enabled);
+        cbAmd64Enabled.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            ArrayList<String> packages = !isChecked ? LinuxEnvironment.getAmd64Packages(context) : null;
+            if (packages == null || packages.isEmpty()) return;
+            ContentDialog dialog = new ContentDialog(context);
+            dialog.setCancelable(false);
+            dialog.setMessage(getString(R.string.remove_amd64_packages_confirm, String.join(", ", packages)), R.drawable.content_dialog_type_confirm);
+            dialog.setOnCancelCallback(() -> cbAmd64Enabled.setChecked(true));
+            dialog.show();
+        });
+        sContainerType.setSelection(isEditMode() && container.isLinux() ? 1 : 0);
+        sContainerType.setEnabled(!isEditMode());
+
         final ArrayList<WineInfo> wineInfos = WineInstaller.getInstalledWineInfos(context);
         final Spinner sWineVersion = view.findViewById(R.id.SWineVersion);
         if (wineInfos.size() > 1) loadWineVersionSpinner(view, sWineVersion, wineInfos);
@@ -146,7 +187,6 @@ public class ContainerDetailFragment extends Fragment {
 
         view.findViewById(R.id.BTHelpDXWrapper).setOnClickListener((v) -> AppUtils.showHelpBox(context, v, R.string.dxwrapper_help_content));
 
-        Spinner sAudioDriver = view.findViewById(R.id.SAudioDriver);
         AppUtils.setSpinnerSelectionFromIdentifier(sAudioDriver, isEditMode() ? container.getAudioDriver() : Container.DEFAULT_AUDIO_DRIVER);
 
         final View vAudioDriverConfig = view.findViewById(R.id.BTAudioDriverConfig);
@@ -219,18 +259,37 @@ public class ContainerDetailFragment extends Fragment {
                     container.setStartupSelection(startupSelection);
                     container.setBox64Preset(box64Preset);
                     container.setDesktopTheme(desktopTheme);
+                    if (container.isLinux()) container.setWineEnabled(cbWineEnabled.isChecked());
+                    if (container.isLinux() && cbAmd64Enabled.isChecked() != amd64Enabled) LinuxEnvironment.setAmd64Enabled(context, cbAmd64Enabled.isChecked());
                     container.saveData();
 
-                    saveWineRegistryKeys(view);
-
                     boolean requireRestart = graphicsDriver.equals(GraphicsDrivers.VORTEK) && VortekConfigDialog.isRequireRestart(oldGraphicsDriverConfig, graphicsDriverConfig);
-                    if (requireRestart) ContentDialog.confirm(context, R.string.the_settings_have_been_changed_do_you_want_to_restart_the_app, () -> AppUtils.restartApplication(context));
+                    Runnable done = () -> {
+                        if (requireRestart) ContentDialog.confirm(context, R.string.the_settings_have_been_changed_do_you_want_to_restart_the_app, () -> AppUtils.restartApplication(context));
+                        getActivity().onBackPressed();
+                    };
 
-                    getActivity().onBackPressed();
+                    if (!container.isWineEnabled()) done.run();
+                    else if (!manager.hasWinePrefix(container)) {
+                        preloaderDialog.show(R.string.creating_container);
+                        manager.createWinePrefixAsync(container, () -> {
+                            preloaderDialog.close();
+                            saveWineRegistryKeys(view);
+                            done.run();
+                        });
+                    }
+                    else {
+                        saveWineRegistryKeys(view);
+                        done.run();
+                    }
                 }
                 else {
+                    final boolean linux = sContainerType.getSelectedItemPosition() == 1;
                     JSONObject data = new JSONObject();
                     data.put("name", name);
+                    if (linux) data.put("type", Container.TYPE_LINUX);
+                    if (linux && cbWineEnabled.isChecked()) data.put("wineEnabled", true);
+                    if (linux && cbAmd64Enabled.isChecked() != amd64Enabled) LinuxEnvironment.setAmd64Enabled(context, cbAmd64Enabled.isChecked());
                     data.put("screenSize", screenSize);
                     data.put("envVars", envVars);
                     data.put("cpuList", cpuList);
@@ -256,10 +315,13 @@ public class ContainerDetailFragment extends Fragment {
                     manager.createContainerAsync(data, (container) -> {
                         if (container != null) {
                             this.container = container;
-                            saveWineRegistryKeys(view);
+                            if (container.isWineEnabled()) saveWineRegistryKeys(view);
                         }
                         preloaderDialog.close();
-                        getActivity().onBackPressed();
+                        if (container != null && linux) {
+                            LinuxEnvironment.prepare(getActivity(), (success) -> getActivity().onBackPressed());
+                        }
+                        else getActivity().onBackPressed();
                     });
                 }
             }

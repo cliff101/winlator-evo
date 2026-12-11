@@ -30,7 +30,7 @@ public class WinHandler {
     private static final short CLIENT_PORT = 7946;
     private DatagramSocket socket;
     protected final ByteBuffer sendData = ByteBuffer.allocate(256).order(ByteOrder.LITTLE_ENDIAN);
-    protected final ByteBuffer receiveData = ByteBuffer.allocate(64).order(ByteOrder.LITTLE_ENDIAN);
+    protected final ByteBuffer receiveData = ByteBuffer.allocate(4096).order(ByteOrder.LITTLE_ENDIAN);
     private final DatagramPacket sendPacket = new DatagramPacket(sendData.array(), sendData.capacity());
     private final DatagramPacket receivePacket = new DatagramPacket(receiveData.array(), receiveData.capacity());
     private final ArrayDeque<Runnable> actions = new ArrayDeque<>();
@@ -342,6 +342,13 @@ public class WinHandler {
                 gamepadHandler.handleGetGamepadRequest(port);
                 break;
             }
+            case RequestCodes.OPEN_WINDOWS_PROGRAM: {
+                String path = readUTF8String(receiveData);
+                String args = readUTF8String(receiveData);
+                byte[] reply = {RequestCodes.OPEN_WINDOWS_PROGRAM, activity.openWindowsProgram(path, args)};
+                socket.send(new DatagramPacket(reply, reply.length, localhost, port));
+                break;
+            }
             case RequestCodes.RELEASE_GAMEPAD: {
                 gamepadHandler.handleReleaseGamepadRequest(port);
                 break;
@@ -420,6 +427,14 @@ public class WinHandler {
                 break;
             }
         }
+    }
+
+    private static String readUTF8String(ByteBuffer buffer) {
+        int length = buffer.getInt();
+        if (length <= 0 || length > buffer.remaining()) return "";
+        byte[] bytes = new byte[length];
+        buffer.get(bytes);
+        return new String(bytes, StandardCharsets.UTF_8);
     }
 
     public void start() {

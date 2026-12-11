@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Wine File Manager
+Name[zh_TW]=Wine 檔案管理員
+Name[zh_CN]=Wine 文件管理器
+Comment=Windows drives and programs of this container
+Comment[zh_TW]=這個容器的 Windows 磁碟與程式
+Exec=/usr/lib/winlinux/wine C:/windows/wfm.exe
+Icon=system-file-manager
+Categories=System;FileManager;

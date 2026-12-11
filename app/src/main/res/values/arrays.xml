@@ -85,6 +85,11 @@
         <item>@string/image</item>
         <item>@string/solid_color</item>
     </string-array>
+    <string-array name="container_type_entries">
+        <item>Windows (Wine)</item>
+        <item>Linux (Ubuntu, KDE Plasma)</item>
+    </string-array>
+
     <string-array name="hud_mode_entries">
         <item>@string/disabled</item>
         <item>@string/simple_fps</item>

@@ -12,6 +12,21 @@
     <string name="new_container">New Container</string>
     <string name="edit_container">Edit Container</string>
     <string name="creating_container">Creating Container...</string>
+    <string name="container_type">Type</string>
+    <string name="run_windows_programs">Run Windows programs (Wine)</string>
+    <string name="run_x86_64_programs">Install x86_64 (amd64) packages, run with Box64 (all Linux containers)</string>
+    <string name="remove_amd64_packages_confirm">These amd64 packages will be removed the next time a Linux container starts:\n\n%s</string>
+    <string name="changing_amd64_packages">Changing amd64 packages...</string>
+    <string name="amd64_packages_change_failed">Changing amd64 packages failed.</string>
+    <string name="child_process_limit_message">Android may stop Linux containers because they run many processes. Turn on Disable child process restrictions in Developer options. On Android 12 and 13, run this on a computer instead: adb shell settings put global settings_enable_monitor_phantom_procs false</string>
+    <string name="continue_anyway">Continue</string>
+    <string name="windows_programs_are_turned_off">Turn on Run Windows programs in the settings of this container to open Windows programs.</string>
+    <string name="windows_programs_location_unsupported">Windows programs can be opened from the files of Ubuntu or from the Download folder.</string>
+    <string name="downloading_ubuntu">Downloading Ubuntu...</string>
+    <string name="unpacking_ubuntu">Unpacking Ubuntu...</string>
+    <string name="setting_up_linux">Setting up Linux...</string>
+    <string name="linux_setup_failed">Setting up Linux failed.</string>
+    <string name="ubuntu" translatable="false">Ubuntu:</string>
     <string name="removing_container">Removing Container...</string>
     <string name="duplicating_container">Duplicating Container...</string>
     <string name="installing_system_files">Installing System Files...</string>

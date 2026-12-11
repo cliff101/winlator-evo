@@ -1,0 +1,122 @@
+#!/usr/bin/python3
+# Mirrors the menu entries Wine makes for Windows programs into the desktop's menu, opening them through the app.
+# Usage: wine-menus <Wine user's home> | wine-menus --clear
+import os
+import re
+import sys
+import time
+
+LAUNCHER = "/usr/lib/winlinux/wine"
+HOME = os.path.expanduser("~")
+TARGETS = {".local/share/applications": ".desktop", ".config/menus/applications-merged": ".menu",
+           ".local/share/desktop-directories": ".directory"}
+RECORD = os.path.join(HOME, ".local/share/winlinux-wine-menus")
+
+
+def wine_files(source):
+    files = {}
+    for subdir, suffix in TARGETS.items():
+        top = os.path.join(source, subdir)
+        for root, dirs, names in os.walk(top):
+            for name in names:
+                path = os.path.join(root, name)
+                relative = os.path.relpath(path, source)
+                if name.endswith(suffix) and (name.startswith("wine") or relative.startswith(subdir + "/wine/")):
+                    files[relative] = path
+    return files
+
+
+def icon_path(source, name):
+    icons = os.path.join(source, ".local/share/icons/hicolor")
+    sizes = sorted((d for d in os.listdir(icons) if d.split("x")[0].isdigit()), key=lambda d: int(d.split("x")[0])) \
+        if os.path.isdir(icons) else []
+    found = [os.path.join(icons, size, "apps", name + ".png") for size in sizes]
+    found = [path for path in found if os.path.exists(path)]
+    return found[-1] if found else name
+
+
+def convert_entry(source, name, text):
+    lines = []
+    for line in text.splitlines():
+        if line.startswith("Exec="):
+            match = re.match(r'env WINEPREFIX="[^"]*" wine (.*)', line[5:])
+            if not match:
+                return None
+            args = match.group(1)
+            if name.startswith("wine-extension-"):
+                args = "%f"
+            elif args.startswith("start "):
+                args = "C:/windows/command/start.exe " + args[6:]
+            line = "Exec=%s %s" % (LAUNCHER, args)
+        elif line.startswith("Icon="):
+            line = "Icon=" + icon_path(source, line[5:])
+        lines.append(line)
+    return "\n".join(lines) + "\n"
+
+
+def read_record():
+    try:
+        with open(RECORD) as record:
+            return set(record.read().split("\n")) - {""}
+    except OSError:
+        return set()
+
+
+def clear(keep=()):
+    for relative in read_record() - set(keep):
+        try:
+            os.remove(os.path.join(HOME, relative))
+        except OSError:
+            pass
+
+
+def sync(source):
+    files = wine_files(source)
+    written = []
+    for relative, path in files.items():
+        try:
+            with open(path, encoding="utf-8", errors="replace") as file:
+                text = file.read()
+        except OSError:
+            continue
+        if relative.endswith(".desktop"):
+            text = convert_entry(source, os.path.basename(relative), text)
+            if text is None:
+                continue
+        target = os.path.join(HOME, relative)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target + ".new", "w", encoding="utf-8") as file:
+            file.write(text)
+        os.replace(target + ".new", target)
+        written.append(relative)
+    clear(keep=written)
+    with open(RECORD, "w") as record:
+        record.write("\n".join(written) + "\n")
+
+
+def state(source):
+    stamps = []
+    for relative, path in sorted(wine_files(source).items()):
+        try:
+            stamps.append((relative, os.stat(path).st_mtime_ns))
+        except OSError:
+            pass
+    return stamps
+
+
+if sys.argv[1:] == ["--clear"]:
+    clear()
+    try:
+        os.remove(RECORD)
+    except OSError:
+        pass
+    sys.exit(0)
+
+source = os.path.realpath(sys.argv[1])
+last = None
+while True:
+    current = state(source)
+    if current != last:
+        sync(source)
+        last = current
+    time.sleep(3)

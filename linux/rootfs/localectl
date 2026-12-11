@@ -1,0 +1,31 @@
+#!/bin/sh
+# localectl without systemd-localed: locales come from the locale archive, the system locale is /etc/default/locale
+CONF=/etc/default/locale
+
+case "${1:-status}" in
+    list-locales)
+        locale -a | sed -n 's/\.utf8$/.UTF-8/p' | sort
+        ;;
+    status)
+        printf '   System Locale: %s\n' "$(grep -v '^#' $CONF 2> /dev/null | tr '\n' ' ' | sed 's/ *$//')"
+        ;;
+    set-locale)
+        shift
+        if [ "$(id -u)" != 0 ]; then
+            echo "Access denied" >&2
+            exit 1
+        fi
+        args=
+        for a in "$@"; do
+            case $a in
+                *=*) args="$args $a" ;;
+                *) args="$args LANG=$a" ;;
+            esac
+        done
+        update-locale --reset $args
+        ;;
+    *)
+        echo "Unknown command verb '$1'." >&2
+        exit 1
+        ;;
+esac

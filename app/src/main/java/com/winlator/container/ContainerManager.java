@@ -8,6 +8,7 @@ import com.winlator.core.Callback;
 import com.winlator.core.FileUtils;
 import com.winlator.core.TarCompressorUtils;
 import com.winlator.core.WineInfo;
+import com.winlator.linux.LinuxEnvironment;
 import com.winlator.xenvironment.RootFS;
 
 import org.json.JSONArray;
@@ -79,6 +80,18 @@ public class ContainerManager {
         });
     }
 
+    public boolean hasWinePrefix(Container container) {
+        return (new File(container.getRootDir(), ".wine")).isDirectory();
+    }
+
+    public void createWinePrefixAsync(Container container, Runnable callback) {
+        final Handler handler = new Handler();
+        Executors.newSingleThreadExecutor().execute(() -> {
+            extractContainerPatternFile(container.getWineVersion(), container.getRootDir());
+            handler.post(callback);
+        });
+    }
+
     public void duplicateContainerAsync(Container container, Runnable callback) {
         final Handler handler = new Handler();
         Executors.newSingleThreadExecutor().execute(() -> {
@@ -110,7 +123,7 @@ public class ContainerManager {
             boolean isMainWineVersion = !data.has("wineVersion") || WineInfo.isMainWineVersion(data.getString("wineVersion"));
             if (!isMainWineVersion) container.setWineVersion(data.getString("wineVersion"));
 
-            if (!extractContainerPatternFile(container.getWineVersion(), containerDir)) {
+            if (container.isWineEnabled() && !extractContainerPatternFile(container.getWineVersion(), containerDir)) {
                 FileUtils.delete(containerDir);
                 return null;
             }
@@ -138,6 +151,8 @@ public class ContainerManager {
         Container dstContainer = new Container(id);
         dstContainer.setRootDir(dstDir);
         dstContainer.setName(srcContainer.getName()+" ("+context.getString(R.string.copy)+")");
+        dstContainer.setType(srcContainer.getType());
+        dstContainer.setWineEnabled(srcContainer.isWineEnabled());
         dstContainer.setScreenSize(srcContainer.getScreenSize());
         dstContainer.setEnvVars(srcContainer.getEnvVars());
         dstContainer.setCPUList(srcContainer.getCPUList());
@@ -162,6 +177,10 @@ public class ContainerManager {
 
     private void removeContainer(Container container) {
         if (FileUtils.delete(container.getRootDir())) containers.remove(container);
+        if (container.isLinux()) {
+            for (Container other : containers) if (other.isLinux()) return;
+            LinuxEnvironment.remove(context);
+        }
     }
 
     public ArrayList<Shortcut> loadShortcuts(Shortcut selectedFolder) {
