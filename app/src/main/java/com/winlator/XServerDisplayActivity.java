@@ -98,6 +98,7 @@ import com.winlator.xenvironment.components.VirGLRendererComponent;
 import com.winlator.xenvironment.components.VortekRendererComponent;
 import com.winlator.xenvironment.components.XServerComponent;
 import com.winlator.xserver.Atom;
+import com.winlator.xserver.ClipboardBridge;
 import com.winlator.xserver.Property;
 import com.winlator.xserver.ScreenInfo;
 import com.winlator.xserver.Window;
@@ -141,6 +142,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private final EnvVars envVars = new EnvVars();
     private EnvVars overrideEnvVars;
     private ClipboardManager clipboardManager;
+    private final ClipboardManager.OnPrimaryClipChangedListener onPrimaryClipChangedListener = this::shareAndroidClipboard;
     private SharedPreferences preferences;
     private final WinHandler winHandler = new WinHandler(this);
     private float globalCursorSpeed = 1.0f;
@@ -163,8 +165,10 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         final PreloaderDialog preloaderDialog = new PreloaderDialog(this);
         preferences = PreferenceManager.getDefaultSharedPreferences(this);
-        boolean useAndroidClipboardOnWine = preferences.getBoolean("use_android_clipboard_on_wine", false);
-        clipboardManager = useAndroidClipboardOnWine ? (ClipboardManager)getSystemService(CLIPBOARD_SERVICE) : null;
+        boolean shareAndroidClipboard = preferences.getBoolean("share_android_clipboard", true);
+        clipboardManager = shareAndroidClipboard ? (ClipboardManager)getSystemService(CLIPBOARD_SERVICE) : null;
+        captureExternalKeyboard = preferences.getBoolean("capture_external_keyboard", true);
+        if (captureExternalKeyboard) enableKeyboardCapture();
 
         drawerLayout = findViewById(R.id.DrawerLayout);
         drawerLayout.setOnApplyWindowInsetsListener((view, windowInsets) -> windowInsets.replaceSystemWindowInsets(0, 0, 0, 0));
@@ -251,6 +255,17 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         inputControlsManager = new InputControlsManager(this);
         xServer = new XServer(this, screenInfo, container != null && container.isLinux());
         xServer.setWinHandler(winHandler);
+        if (clipboardManager != null) {
+            xServer.clipboardBridge = new ClipboardBridge(xServer);
+            xServer.clipboardBridge.setOnClipboardTextListener((text) -> runOnUiThread(() -> {
+                // a text too big for one binder transaction stays in the container
+                try {
+                    clipboardManager.setPrimaryClip(ClipData.newPlainText(null, text));
+                }
+                catch (RuntimeException e) {}
+            }));
+            clipboardManager.addPrimaryClipChangedListener(onPrimaryClipChangedListener);
+        }
         final boolean[] flags = {false, shortcut != null || getIntent().hasExtra("exec_path")};
         xServer.windowManager.addOnWindowModificationListener(new WindowManager.OnWindowModificationListener() {
             @Override
@@ -341,18 +356,18 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         super.onWindowFocusChanged(hasFocus);
 
         if (hasFocus) {
-            if (capturePointerOnExternalMouse) {
-                // Captured events are delivered to the focused view.
-                View captureView = inputControlsView.getVisibility() == View.VISIBLE ? inputControlsView : touchpadView;
-                if (captureView.requestFocus()) captureView.requestPointerCapture();
-            }
+            updatePointerCapture();
+            shareAndroidClipboard();
+        }
+    }
 
-            if (winHandler != null && clipboardManager != null && clipboardManager.hasPrimaryClip()) {
-                ClipData primaryClip = clipboardManager.getPrimaryClip();
-                if (primaryClip != null && primaryClip.getItemCount() > 0) {
-                    winHandler.setClipboardData(primaryClip.getItemAt(0).getText().toString());
-                }
-            }
+    // Android lets only the focused app read the clipboard, so it is also read when the window regains focus
+    private void shareAndroidClipboard() {
+        if (clipboardManager == null || xServer == null || xServer.clipboardBridge == null) return;
+        ClipData primaryClip = clipboardManager.getPrimaryClip();
+        if (primaryClip != null && primaryClip.getItemCount() > 0) {
+            CharSequence text = primaryClip.getItemAt(0).coerceToText(this);
+            if (text != null) xServer.clipboardBridge.setText(text.toString());
         }
     }
 
@@ -389,6 +404,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     @Override
     protected void onDestroy() {
+        if (clipboardManager != null) clipboardManager.removePrimaryClipChangedListener(onPrimaryClipChangedListener);
         winHandler.stop();
         if (environment != null) environment.stopEnvironmentComponents();
         ForegroundService.stopSession(this);

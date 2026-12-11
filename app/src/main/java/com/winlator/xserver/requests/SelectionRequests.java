@@ -6,6 +6,7 @@ import com.winlator.xconnector.XInputStream;
 import com.winlator.xconnector.XOutputStream;
 import com.winlator.xconnector.XStreamLock;
 import com.winlator.xserver.Atom;
+import com.winlator.xserver.ClipboardBridge;
 import com.winlator.xserver.Window;
 import com.winlator.xserver.XClient;
 import com.winlator.xserver.errors.BadAtom;
@@ -42,7 +43,11 @@ public abstract class SelectionRequests {
         if (!Atom.isValid(target)) throw new BadAtom(target);
 
         Window owner = client.xServer.selectionManager.getSelection(atom).owner;
-        if (owner != null) {
+        ClipboardBridge clipboardBridge = client.xServer.clipboardBridge;
+        if (clipboardBridge != null && clipboardBridge.isOwner(owner)) {
+            client.sendEvent(new SelectionNotify(timestamp, requestorId, atom, target, clipboardBridge.convert(requestor, target, property)));
+        }
+        else if (owner != null) {
             owner.originClient.sendEvent(new SelectionRequest(timestamp, owner.id, requestorId, atom, target, property));
         }
         else client.sendEvent(new SelectionNotify(timestamp, requestorId, atom, target, 0));

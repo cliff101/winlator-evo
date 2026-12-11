@@ -234,7 +234,7 @@
     <string name="windows_version">Versão do Windows</string>
     <string name="install_component">Instalar Componente</string>
     <string name="open_android_browser_from_wine">Abrir o navegador Android pelo Wine</string>
-    <string name="use_android_clipboard_on_Wine">Usar a área de transferência do Android no Wine</string>
+    <string name="share_clipboard_with_android">Compartilhar a área de transferência com o Android</string>
     <string name="enable_background_protection">Ativar proteção em segundo plano</string>
     <string name="enable_background_protection_tooltip">Manter contêiner ativo em segundo plano ou bloqueado, mas processos pausados.</string>
     <string name="enable_background_wakelock_tooltip">Evite problemas ao retornar após desbloquear o dispositivo.</string>

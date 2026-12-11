@@ -234,7 +234,7 @@
     <string name="windows_version">Версия для Windows</string>
     <string name="install_component">Установить компонент</string>
     <string name="open_android_browser_from_wine">Откройте браузер Android из Wine</string>
-    <string name="use_android_clipboard_on_Wine">Использование буфера обмена Android в Wine</string>
+    <string name="share_clipboard_with_android">Общий буфер обмена с Android</string>
     <string name="enable_background_protection">Включить защиту в фоновом режиме</string>
     <string name="enable_background_protection_tooltip">Держать контейнер активным в фоне или при блокировке, но процессы приостановлены.</string>
     <string name="enable_background_wakelock_tooltip">Избежать проблем при возврате после разблокировки устройства.</string>

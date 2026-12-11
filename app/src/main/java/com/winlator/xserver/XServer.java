@@ -48,6 +48,7 @@ public class XServer {
     public final List<XClient> clients = new CopyOnWriteArrayList<>();
     public final GraphicsContextManager graphicsContextManager = new GraphicsContextManager();
     public final SelectionManager selectionManager;
+    public ClipboardBridge clipboardBridge;
     public final DrawableManager drawableManager;
     public final WindowManager windowManager;
     public final CursorManager cursorManager;

@@ -293,10 +293,10 @@
                         android:layout_marginTop="8dp" />
 
                     <CheckBox
-                        android:id="@+id/CBUseAndroidClipboardOnWine"
+                        android:id="@+id/CBShareAndroidClipboard"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="@string/use_android_clipboard_on_Wine"
+                        android:text="@string/share_clipboard_with_android"
                         android:layout_marginTop="8dp" />
 
                     <CheckBox
