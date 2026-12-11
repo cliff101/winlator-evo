@@ -15,6 +15,7 @@ import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.MotionEvent;
+import android.view.PointerIcon;
 import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -322,6 +323,16 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 editInputControlsCallback = null;
             }
         }
+    }
+
+    private void updatePointerCapture() {
+        if (!capturePointerOnExternalMouse || !hasWindowFocus()) return;
+        // Captured events are delivered to the focused view.
+        View captureView = inputControlsView.getVisibility() == View.VISIBLE ? inputControlsView : touchpadView;
+        if (xServer.needsPointerCapture()) {
+            if (!captureView.hasPointerCapture() && captureView.requestFocus()) captureView.requestPointerCapture();
+        }
+        else if (captureView.hasPointerCapture()) captureView.releasePointerCapture();
     }
 
     @Override
@@ -692,7 +703,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         if (capturePointerOnExternalMouse) {
             inputControlsView.setOnCapturedPointerListener((view, event) ->
                 touchpadView.isEnabled() && touchpadView.onCapturedPointer(view, event));
+            xServer.setOnPointerCaptureChangedListener(() -> runOnUiThread(this::updatePointerCapture));
         }
+        // the container draws its own cursor
+        PointerIcon hiddenPointer = PointerIcon.getSystemIcon(this, PointerIcon.TYPE_NULL);
+        for (View view : new View[]{rootView, touchpadView, inputControlsView}) view.setPointerIcon(hiddenPointer);
         inputControlsView.setXServer(xServer);
         inputControlsView.setVisibility(View.GONE);
         rootView.addView(inputControlsView);

@@ -4,6 +4,8 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.StateListDrawable;
+import android.os.Build;
+import android.text.InputType;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
@@ -25,12 +27,16 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     public static final byte MAX_TAP_TRAVEL_DISTANCE = 10;
     public static final short MAX_TAP_MILLISECONDS = 200;
     public static final short TAP_DRAG_WINDOW_MILLISECONDS = 150;
+    private static final byte CLICK_MILLISECONDS = 30;
     public static final float CURSOR_ACCELERATION = 1.5f;
     public static final byte CURSOR_ACCELERATION_THRESHOLD = 6;
     private final Finger[] fingers = new Finger[MAX_FINGERS];
     private byte numFingers = 0;
     private float sensitivity = 1.0f;
     private Finger mouseMoveFinger = null;
+    private int[] lastMousePoint;
+    private MouseAcceleration mouseAcceleration;
+    private final float[] capturedMouseRest = {0, 0};
     private boolean pointerButtonLeftEnabled = true;
     private boolean pointerButtonRightEnabled = true;
     private boolean moveCursorToTouchpoint = false;
@@ -38,7 +44,9 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     private Finger fingerPointerButtonRight;
     private float scrollAccumY = 0;
     private boolean scrolling = false;
-    private long lastTapTime = 0;
+    // a tap clicks only once no second touch follows it: a tap and a held touch is a drag, two taps a double click
+    private Runnable pendingTapClick;
+    private boolean tapClickOwed = false;
     private final XServer xServer;
     private Runnable fourFingersTapCallback;
     private final float[] xform = XForm.getInstance();
@@ -56,7 +64,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         if (capturePointerOnExternalMouse) {
             setOnCapturedPointerListener(this);
             setOnClickListener(view -> {
-                if (requestFocus()) requestPointerCapture();
+                if (requestFocus() && xServer.needsPointerCapture()) requestPointerCapture();
             });
         }
     }
@@ -154,16 +162,22 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
                 scrolling = false;
                 fingers[pointerId] = new Finger(event.getX(actionIndex), event.getY(actionIndex));
                 numFingers++;
-                if (numFingers == 1 && System.currentTimeMillis() - lastTapTime < TAP_DRAG_WINDOW_MILLISECONDS) {
+                if (numFingers == 1 && pendingTapClick != null) {
+                    removeCallbacks(pendingTapClick);
+                    pendingTapClick = null;
+                    tapClickOwed = true;
                     final Finger finger = fingers[pointerId];
                     finger.tapDrag = true;
                     postDelayed(() -> startTapDrag(finger), MAX_TAP_MILLISECONDS);
                 }
+                else if (numFingers > 1 && tapClickOwed) {
+                    tapClickOwed = false;
+                    clickPointerButtonLeft();
+                }
                 break;
             case MotionEvent.ACTION_MOVE:
                 if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
-                    float[] transformedPoint = XForm.transformPoint(xform, event.getX(), event.getY());
-                    if (isEnabled()) xServer.injectPointerMove((int)transformedPoint[0], (int)transformedPoint[1]);
+                    if (isEnabled()) moveExternalMouseTo(event.getX(), event.getY());
                 }
                 else {
                     for (byte i = 0; i < MAX_FINGERS; i++) {
@@ -197,7 +211,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
                     fingers[i] = null;
                 }
                 numFingers = 0;
-                lastTapTime = 0;
+                tapClickOwed = false;
                 break;
         }
 
@@ -211,19 +225,29 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
 
     private void startTapDrag(Finger finger) {
         if (!finger.tapDrag || numFingers != 1 || !isFingerDown(finger) || fingerPointerButtonLeft != null) return;
-        if (moveCursorToTouchpoint) xServer.injectPointerMove(finger.x, finger.y);
+        if (moveCursorToTouchpoint && !xServer.isRelativeMouseMovement()) xServer.injectPointerMove(finger.x, finger.y);
+        tapClickOwed = false;
         pressPointerButtonLeft(finger);
     }
 
     private void handleFingerUp(Finger finger1) {
         switch (numFingers) {
             case 1:
-                if (finger1.isTap()) {
-                    if (moveCursorToTouchpoint) xServer.injectPointerMove(finger1.x, finger1.y);
-                    pressPointerButtonLeft(finger1);
-                    lastTapTime = finger1.tapDrag ? 0 : System.currentTimeMillis();
+                if (finger1.isTap() && moveCursorToTouchpoint && !xServer.isRelativeMouseMovement()) {
+                    xServer.injectPointerMove(finger1.x, finger1.y);
                 }
-                else lastTapTime = 0;
+                if (finger1.tapDrag && tapClickOwed) {
+                    tapClickOwed = false;
+                    clickPointerButtonLeft();
+                    if (finger1.isTap()) postDelayed(this::clickPointerButtonLeft, CLICK_MILLISECONDS * 2);
+                }
+                else if (finger1.isTap() && !finger1.tapDrag) {
+                    pendingTapClick = () -> {
+                        pendingTapClick = null;
+                        clickPointerButtonLeft();
+                    };
+                    postDelayed(pendingTapClick, TAP_DRAG_WINDOW_MILLISECONDS);
+                }
                 break;
             case 2:
                 Finger finger2 = findSecondFinger(finger1);
@@ -280,7 +304,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         }
 
         if (!scrolling && numFingers <= 2 && !skipPointerMove) {
-            if (moveCursorToTouchpoint && numFingers == 1) {
+            if (moveCursorToTouchpoint && numFingers == 1 && !xServer.isRelativeMouseMovement()) {
                 xServer.injectPointerMove(finger1.x, finger1.y);
             }
             else {
@@ -288,7 +312,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
                 int dy = finger1.deltaY();
 
                 WinHandler winHandler = xServer.getWinHandler();
-                if (xServer.isRelativeMouseMovement()) {
+                if (xServer.isRelativeMouseMovementThroughWine()) {
                     winHandler.mouseEvent(MouseEventFlags.MOVE, dx, dy, 0);
                 }
                 else xServer.injectPointerMoveDelta(dx, dy);
@@ -325,6 +349,13 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         if (isEnabled() && pointerButtonLeftEnabled && !xServer.pointer.isButtonPressed(Pointer.Button.BUTTON_LEFT)) {
             xServer.injectPointerButtonPress(Pointer.Button.BUTTON_LEFT);
             fingerPointerButtonLeft = finger;
+        }
+    }
+
+    private void clickPointerButtonLeft() {
+        if (isEnabled() && pointerButtonLeftEnabled && !xServer.pointer.isButtonPressed(Pointer.Button.BUTTON_LEFT)) {
+            xServer.injectPointerButtonPress(Pointer.Button.BUTTON_LEFT);
+            postDelayed(() -> xServer.injectPointerButtonRelease(Pointer.Button.BUTTON_LEFT), CLICK_MILLISECONDS);
         }
     }
 
@@ -385,11 +416,50 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         this.moveCursorToTouchpoint = moveCursorToTouchpoint;
     }
 
+    // raw motion carries the mouse's own movement, so programs reading it (Wine's raw input) follow a mouse that is not captured too
+    private void moveExternalMouseTo(float x, float y) {
+        float[] transformedPoint = XForm.transformPoint(xform, x, y);
+        int[] point = {(int)transformedPoint[0], (int)transformedPoint[1]};
+        int rawDx = lastMousePoint != null ? point[0] - lastMousePoint[0] : 0;
+        int rawDy = lastMousePoint != null ? point[1] - lastMousePoint[1] : 0;
+        lastMousePoint = point;
+        xServer.injectPointerMove(point[0], point[1], rawDx, rawDy);
+    }
+
+    private void moveCapturedMouse(long time, float dx, float dy) {
+        if (xServer.isLinuxDesktop()) {
+            // the same speed as the mouse has outside pointer capture
+            if (mouseAcceleration == null) mouseAcceleration = new MouseAcceleration(getContext());
+            float gain = mouseAcceleration.getGain(time, dx, dy);
+            float[] delta = computeDeltaPoint(0, 0, dx * gain, dy * gain);
+            capturedMouseRest[0] += delta[0];
+            capturedMouseRest[1] += delta[1];
+            int moveX = (int)capturedMouseRest[0];
+            int moveY = (int)capturedMouseRest[1];
+            capturedMouseRest[0] -= moveX;
+            capturedMouseRest[1] -= moveY;
+            if (moveX != 0 || moveY != 0) xServer.injectPointerMoveDelta(moveX, moveY);
+            return;
+        }
+
+        dx *= sensitivity;
+        if (Math.abs(dx) > CURSOR_ACCELERATION_THRESHOLD) dx *= CURSOR_ACCELERATION;
+
+        dy *= sensitivity;
+        if (Math.abs(dy) > CURSOR_ACCELERATION_THRESHOLD) dy *= CURSOR_ACCELERATION;
+
+        xServer.injectPointerMoveDelta(Mathf.roundPoint(dx), Mathf.roundPoint(dy));
+    }
+
     public boolean onExternalMouseEvent(MotionEvent event) {
         boolean handled = false;
         if (isEnabled() && event.isFromSource(InputDevice.SOURCE_MOUSE)) {
             int actionButton = event.getActionButton();
             switch (event.getAction()) {
+                case MotionEvent.ACTION_HOVER_ENTER:
+                case MotionEvent.ACTION_HOVER_EXIT:
+                    lastMousePoint = null;
+                    break;
                 case MotionEvent.ACTION_BUTTON_PRESS:
                     if (actionButton == MotionEvent.BUTTON_PRIMARY) {
                         xServer.injectPointerButtonPress(Pointer.Button.BUTTON_LEFT);
@@ -409,8 +479,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
                     handled = true;
                     break;
                 case MotionEvent.ACTION_HOVER_MOVE:
-                    float[] transformedPoint = XForm.transformPoint(xform, event.getX(), event.getY());
-                    xServer.injectPointerMove((int)transformedPoint[0], (int)transformedPoint[1]);
+                    moveExternalMouseTo(event.getX(), event.getY());
                     handled = true;
                     break;
                 case MotionEvent.ACTION_SCROLL:
@@ -448,14 +517,16 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
 
     @Override
     public boolean onCapturedPointer(View view, MotionEvent event) {
+        lastMousePoint = null;
         if (event.getAction() == MotionEvent.ACTION_MOVE) {
-            float dx = event.getX() * sensitivity;
-            if (Math.abs(dx) > CURSOR_ACCELERATION_THRESHOLD) dx *= CURSOR_ACCELERATION;
-
-            float dy = event.getY() * sensitivity;
-            if (Math.abs(dy) > CURSOR_ACCELERATION_THRESHOLD) dy *= CURSOR_ACCELERATION;
-
-            xServer.injectPointerMoveDelta(Mathf.roundPoint(dx), Mathf.roundPoint(dy));
+            // moves arrive batched per frame, each sample being one mouse report
+            int historySize = event.getHistorySize();
+            for (int i = 0; i <= historySize; i++) {
+                if (i < historySize) {
+                    moveCapturedMouse(event.getHistoricalEventTime(i), event.getHistoricalX(i), event.getHistoricalY(i));
+                }
+                else moveCapturedMouse(event.getEventTime(), event.getX(), event.getY());
+            }
             return true;
         }
         else {
