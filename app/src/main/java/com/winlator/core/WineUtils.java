@@ -153,6 +153,7 @@ public abstract class WineUtils {
 
         File systemRegFile = new File(rootDir, RootFS.WINEPREFIX+"/system.reg");
         File userRegFile = new File(rootDir, RootFS.WINEPREFIX+"/user.reg");
+        File fontsDir = new File(rootDir, RootFS.WINEPREFIX+"/drive_c/windows/Fonts");
 
         try (WineRegistryEditor registryEditor = new WineRegistryEditor(systemRegFile)) {
             registryEditor.setStringValue("Software\\Wine\\Drives", "x:", "cdrom");
@@ -170,7 +171,7 @@ public abstract class WineUtils {
                 FileUtils.writeString(corefontsAddedFile, String.valueOf(System.currentTimeMillis()));
             }
 
-            if (CJKFallbackFont.install(new File(rootDir, RootFS.WINEPREFIX+"/drive_c/windows/Fonts"), Resources.getSystem().getConfiguration().getLocales())) {
+            if (CJKFallbackFont.install(fontsDir, Resources.getSystem().getConfiguration().getLocales())) {
                 String[] cjkFont = {CJKFallbackFont.REGISTRY_NAME, CJKFallbackFont.FILE_NAME};
                 for (String key : new String[]{"Software\\Microsoft\\Windows\\CurrentVersion\\Fonts", "Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts"}) {
                     registryEditor.removeValue(key, CJKFallbackFont.FAMILY+" (TrueType)");
@@ -194,6 +195,9 @@ public abstract class WineUtils {
             registryEditor.setStringValue("Software\\Winlator\\WFM\\ContextMenu\\7-Zip", "Extract to Folder", "Z:\\opt\\apps\\7-Zip\\7zG.exe x \"%FILE%\" -r -o\"%DIR%\\%BASENAME%\" -y");
             registryEditor.setStringValue("Software\\Wine\\AddonsURL", null, "https://raw.githubusercontent.com/brunodev85/winlator/main/wine_addons/");
             registryEditor.setStringValue("Software\\Wine\\Drivers", "Graphics", "x11");
+
+            // Uniscribe (edit controls...) draws CJK text missing from the selected font with SimSun, which is not installed
+            if (new File(fontsDir, CJKFallbackFont.FILE_NAME).isFile()) registryEditor.setStringValue("Software\\Wine\\Fonts\\Replacements", "SimSun", CJKFallbackFont.FAMILY);
         }
     }
 
