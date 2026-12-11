@@ -122,10 +122,13 @@ public class ContentDialog extends Dialog {
         TextView tvMessage = findViewById(R.id.TVMessage);
         ImageView imageView = findViewById(R.id.IVMessageIcon);
         imageView.setVisibility(View.GONE);
+        LinearLayout.LayoutParams messageParams = (LinearLayout.LayoutParams)findViewById(R.id.LLMessage).getLayoutParams();
 
         if (message != null && !message.isEmpty()) {
             tvMessage.setText(message);
             tvMessage.setVisibility(View.VISIBLE);
+            // a long message scrolls instead of pushing the buttons off the screen
+            messageParams.weight = 1;
 
             if (iconResId > 0) {
                 imageView.setImageResource(iconResId);
@@ -135,6 +138,7 @@ public class ContentDialog extends Dialog {
         else {
             tvMessage.setText("");
             tvMessage.setVisibility(View.GONE);
+            messageParams.weight = 0;
         }
     }
 
