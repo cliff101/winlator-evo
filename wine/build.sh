@@ -3,11 +3,11 @@
 set -e
 
 WINE_REPO=https://github.com/cliff101/wine-10.10-custom.git
-WINE_COMMIT=bac8e75393b19b1464d7b6e8b6f5252fe0eea3a8
+WINE_COMMIT=30b41c776e60d2be919729aecbeacdcdcebfe58e
 # same install prefix as the Wine in rootfs.tzst, its paths are compiled into wineserver
 PREFIX=/root/wine-build/wine-install-wow64
 PE_DLLS="winegstreamer qasf ntdll kernelbase user32 wtsapi32 userenv advapi32 powrprof uiautomationcore mfplat mf propsys wevtapi ncrypt"
-PE_PROGRAMS="explorer"
+PE_PROGRAMS="explorer powershell"
 # programs Wine builds for 64-bit only
 PE_PROGRAMS_64="conhost"
 UNIX_LIBS="dlls/ntdll/ntdll.so dlls/win32u/win32u.so dlls/winex11.drv/winex11.so"
