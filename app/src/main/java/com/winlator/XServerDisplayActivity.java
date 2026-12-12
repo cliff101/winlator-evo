@@ -61,6 +61,7 @@ import com.winlator.core.PreloaderDialog;
 import com.winlator.core.ProcessHelper;
 import com.winlator.core.StringUtils;
 import com.winlator.core.TarCompressorUtils;
+import com.winlator.core.TimeZoneData;
 import com.winlator.core.Win32AppWorkarounds;
 import com.winlator.core.WineInfo;
 import com.winlator.core.WineInstaller;
@@ -541,6 +542,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         WineStartMenuCreator.create(this, container);
         WineUtils.createDosdevicesSymlinks(container, true);
         WineUtils.installBundledPrograms(this, rootFS.getRootDir());
+        TimeZoneData.writeLocalTime(new File(rootFS.getRootDir(), "etc/localtime"));
 
         String startupSelection = container.getStartupSelection()+","+WineUtils.SERVICES_VERSION;
         if (!startupSelection.equals(container.getExtra("startupSelection")) || wineprefixWasUpdated) {
