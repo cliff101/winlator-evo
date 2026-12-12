@@ -540,6 +540,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         WineStartMenuCreator.create(this, container);
         WineUtils.createDosdevicesSymlinks(container, true);
+        WineUtils.installBundledPrograms(this, rootFS.getRootDir());
 
         String startupSelection = container.getStartupSelection()+","+WineUtils.SERVICES_VERSION;
         if (!startupSelection.equals(container.getExtra("startupSelection")) || wineprefixWasUpdated) {

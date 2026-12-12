@@ -145,7 +145,11 @@ public class WineRegistryEditor implements Closeable {
 
     public String getStringValue(String key, String name, String fallback) {
         String value = getRawValue(key, name);
-        return value != null ? value.substring(1, value.length() - 1) : fallback;
+        return value != null && value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"") ? value.substring(1, value.length() - 1) : fallback;
+    }
+
+    public boolean hasValue(String key, String name) {
+        return getRawValue(key, name) != null;
     }
 
     public void setStringValue(String key, String name, String value) {

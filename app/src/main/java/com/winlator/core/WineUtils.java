@@ -20,6 +20,8 @@ import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.Locale;
 
@@ -143,6 +145,57 @@ public abstract class WineUtils {
         }
         catch (IOException e) {
             return false;
+        }
+    }
+
+    public static void installBundledPrograms(Context context, File rootDir) {
+        ArrayList<String> pathDirs = new ArrayList<>();
+        if (installBundledProgram(context, rootDir, "powershell", DefaultVersion.POWERSHELL, "PowerShell/7")) pathDirs.add("C:\\Program Files\\PowerShell\\7");
+        if (installBundledProgram(context, rootDir, "git", DefaultVersion.GIT, "Git")) pathDirs.add("C:\\Program Files\\Git\\cmd");
+        addToUserPath(rootDir, pathDirs);
+    }
+
+    // unpacked once into the rootfs and linked into the Program Files of every prefix
+    private static boolean installBundledProgram(Context context, File rootDir, String name, String version, String programFilesPath) {
+        File dir = new File(rootDir, "/opt/"+name);
+        File versionFile = new File(dir, ".version");
+        if (!versionFile.isFile() || !version.equals(FileUtils.readString(versionFile))) {
+            FileUtils.delete(dir);
+            if (!TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, context, name+"-"+version+".tzst", rootDir)) return false;
+            FileUtils.writeString(versionFile, version);
+        }
+
+        File link = new File(rootDir, RootFS.WINEPREFIX+"/drive_c/Program Files/"+programFilesPath);
+        if (!link.exists()) {
+            StringBuilder target = new StringBuilder();
+            for (int i = programFilesPath.split("/").length + 4; i > 0; i--) target.append("../");
+            link.getParentFile().mkdirs();
+            FileUtils.symlink(target+"opt/"+name, link.getPath());
+        }
+        return true;
+    }
+
+    // as their installers do, so programs find them by name; Wine appends the user PATH to the system one
+    private static void addToUserPath(File rootDir, ArrayList<String> dirs) {
+        File userRegFile = new File(rootDir, RootFS.WINEPREFIX+"/user.reg");
+        try (WineRegistryEditor registryEditor = new WineRegistryEditor(userRegFile)) {
+            String path = registryEditor.getStringValue("Environment", "PATH");
+            if (path == null && registryEditor.hasValue("Environment", "PATH")) return;
+            ArrayList<String> entries = new ArrayList<>();
+            if (path != null && !path.isEmpty()) entries.addAll(Arrays.asList(path.split(";")));
+            boolean changed = false;
+            for (String dir : dirs) {
+                boolean found = false;
+                for (String entry : entries) if (entry.equalsIgnoreCase(dir)) found = true;
+                if (!found) {
+                    entries.add(dir);
+                    changed = true;
+                }
+            }
+            if (changed) {
+                registryEditor.setCreateKeyIfNotExist(true);
+                registryEditor.setStringValue("Environment", "PATH", String.join(";", entries));
+            }
         }
     }
 
